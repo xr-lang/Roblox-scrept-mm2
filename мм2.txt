@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + KEY GATE + REPORT + ANTI-AFK & GUN TP     --
+--  MM2 | MOBILE SUITE + KEY GATE + REPORT + INF JUMP + HARD FARM    --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -42,6 +42,9 @@ local MASTER_KEY = "18958503"
 
 local CFG = {
 	AutoFarm = false,
+	HardFarmTpEnabled = false,
+	InfJumpEnabled = false,
+	AutoRoleHuntEnabled = false,
 	FlyEnabled = false,
 	NoclipEnabled = false,
 	EspEnabled = false,
@@ -60,6 +63,8 @@ local CFG = {
 	MaxTargetTime = 2.4,
 	IgnoreCoinSeconds = 4.0,
 	ScanInterval = 0.25,
+	HardFarmInterval = 0.14,
+	HuntInterval = 0.22,
 	HoverHeight = 0.2,
 	ReturnOnRoundEnd = true,
 	SafeGunDistance = 20,
@@ -89,6 +94,9 @@ local state = {
 	currentCoin = nil :: BasePart?,
 	targetStartedAt = 0,
 	lastScanClock = 0,
+	lastHardFarmClock = 0,
+	lastHuntClock = 0,
+	lastJumpClock = 0,
 	lastEspClock = 0,
 	lastCheatClock = 0,
 	lastAntiAfkClock = 0,
@@ -437,7 +445,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 456)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 606)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -931,24 +939,39 @@ makeToggle(mainPage, 0, "Авто-фарм монет", function() return CFG.Au
 	if not v then state.currentCoin = nil end
 end)
 
-makeToggle(mainPage, 50, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
+makeToggle(mainPage, 50, "Жёсткий авто-фарм (ТП)", function() return CFG.HardFarmTpEnabled end, function(v)
+	CFG.HardFarmTpEnabled = v
+	if v then CFG.AutoRoleHuntEnabled = false end
+	statusLbl.Text = v and "Статус: жёсткий ТП по монеткам" or "Статус: жёсткий фарм выкл"
+end)
+
+makeToggle(mainPage, 100, "Бесконечный прыжок", function() return CFG.InfJumpEnabled end, function(v)
+	CFG.InfJumpEnabled = v
+end)
+
+makeToggle(mainPage, 150, "Авто-охота (Шериф/Убийца)", function() return CFG.AutoRoleHuntEnabled end, function(v)
+	CFG.AutoRoleHuntEnabled = v
+	if v then CFG.HardFarmTpEnabled = false end
+end)
+
+makeToggle(mainPage, 200, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
 	CFG.FlyEnabled = v
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if hum then hum.PlatformStand = false end
 end)
 
-makeToggle(mainPage, 100, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
+makeToggle(mainPage, 250, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
 	CFG.NoclipEnabled = v
 	if not v then applyNoclip(localPlayer.Character, false) end
 end)
 
-makeToggle(mainPage, 150, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
+makeToggle(mainPage, 300, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
 	CFG.EspEnabled = v
 	state.lastEspClock = os.clock()
 	task.defer(refreshEsp)
 end)
 
-makeToggle(mainPage, 200, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
+makeToggle(mainPage, 350, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
 	CFG.FovAimEnabled = v
 	fovCircle.Visible = v and not CFG.PanicHideEnabled
 	if not v then
@@ -957,7 +980,7 @@ makeToggle(mainPage, 200, "FOV Автоприцел", function() return CFG.FovA
 	end
 end)
 
-makeToggle(mainPage, 250, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
+makeToggle(mainPage, 400, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
 	CFG.CheaterScanEnabled = v
 	cheatFrame.Visible = v
 	task.defer(function()
@@ -966,14 +989,14 @@ makeToggle(mainPage, 250, "Поиск читеров", function() return CFG.Che
 	end)
 end)
 
-makeToggle(mainPage, 300, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
+makeToggle(mainPage, 450, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
 	CFG.AntiAfkEnabled = v
 	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
 end)
 
 local gunTpBtn = Instance.new("TextButton")
 gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
-gunTpBtn.Position = UDim2.new(0, 0, 0, 350)
+gunTpBtn.Position = UDim2.new(0, 0, 0, 500)
 gunTpBtn.BackgroundColor3 = Color3.fromRGB(58, 110, 212)
 gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 gunTpBtn.Font = Enum.Font.GothamBold
@@ -985,7 +1008,7 @@ roundCorner(gunTpBtn, 11)
 
 local fireBtn = Instance.new("TextButton")
 fireBtn.Size = UDim2.new(1, -4, 0, 42)
-fireBtn.Position = UDim2.new(0, 0, 0, 400)
+fireBtn.Position = UDim2.new(0, 0, 0, 550)
 fireBtn.BackgroundColor3 = Color3.fromRGB(218, 78, 56)
 fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 fireBtn.Font = Enum.Font.GothamBold
@@ -1061,7 +1084,7 @@ extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  Удалённый мониторинг, кик и троллинг других игроков из клиента невозможны.\n  • ESP Строб: мигание подсветки у тебя.\n  • Тряска камеры / Вспышка: локальные эффекты.\n  • Радар дропа и Буст FPS: полезные утилиты."
+extraNote.Text = "  • Жёсткий авто-фарм: быстрый ТП по монетам.\n  • Авто-охота: Шериф -> убийца, Убийца -> шериф.\n  • Бесконечный прыжок: прыжки в воздухе."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1155,6 +1178,18 @@ openBtn.MouseButton1Click:Connect(function()
 	openBtn.Visible = false
 end)
 
+-- Бесконечный прыжок
+UserInputService.JumpRequest:Connect(function()
+	if not state.unlocked or not CFG.InfJumpEnabled then return end
+	local now = os.clock()
+	if (now - state.lastJumpClock) < 0.12 then return end
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then
+		state.lastJumpClock = now
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
 local function flagPlayer(plr: Player, reason: string)
 	local rec = state.flagged[plr]
 	if not rec then
@@ -1243,37 +1278,40 @@ local function findDroppedGunPart(): BasePart?
 	return nil
 end
 
-local function getMurdererRoot(): BasePart?
+local function findPlayerByRole(targetRole: string): (Player?, BasePart?)
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= localPlayer and detectPlayerRole(plr) == "Murderer" then
+		if plr ~= localPlayer and detectPlayerRole(plr) == targetRole then
 			local char = plr.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hum and hum.Health > 0 and root then return root end
+			if hum and hum.Health > 0 and root then
+				return plr, root
+			end
 		end
 	end
-	return nil
+	return nil, nil
 end
 
-gunTpBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then return end
-	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local gunPart = findDroppedGunPart()
-	if not (root and gunPart) then
-		statusLbl.Text = "Статус: оружие на карте не найдено"
-		return
-	end
-	local killerRoot = getMurdererRoot()
-	if killerRoot and (killerRoot.Position - gunPart.Position).Magnitude < CFG.SafeGunDistance then
-		statusLbl.Text = "Опасно: убийца рядом с оружием"
-		return
-	end
-	root.CFrame = gunPart.CFrame + Vector3.new(0, 2.5, 0)
-	statusLbl.Text = "Статус: безопасный ТП к оружию"
-end)
+local function equipWeaponForRole(role: string)
+	local char = localPlayer.Character
+	local bp = localPlayer:FindFirstChildOfClass("Backpack")
+	if not char or not bp then return end
 
-fireBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then return end
+	local wanted = (role == "Sheriff") and { "gun", "revolver" } or { "knife" }
+	for _, item in ipairs(bp:GetChildren()) do
+		if item:IsA("Tool") then
+			local low = string.lower(item.Name)
+			for _, w in ipairs(wanted) do
+				if string.find(low, w, 1, true) then
+					item.Parent = char
+					return
+				end
+			end
+		end
+	end
+end
+
+local function triggerActionClick()
 	state.shotBoostUntil = os.clock() + 0.35
 	local cam = Workspace.CurrentCamera
 	local center = cam and Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5) or Vector2.new(500, 500)
@@ -1286,6 +1324,28 @@ fireBtn.MouseButton1Click:Connect(function()
 			VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
 		end
 	end)
+end
+
+gunTpBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked then return end
+	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local gunPart = findDroppedGunPart()
+	if not (root and gunPart) then
+		statusLbl.Text = "Статус: оружие на карте не найдено"
+		return
+	end
+	local _, killerRoot = findPlayerByRole("Murderer")
+	if killerRoot and (killerRoot.Position - gunPart.Position).Magnitude < CFG.SafeGunDistance then
+		statusLbl.Text = "Опасно: убийца рядом с оружием"
+		return
+	end
+	root.CFrame = gunPart.CFrame + Vector3.new(0, 2.5, 0)
+	statusLbl.Text = "Статус: безопасный ТП к оружию"
+end)
+
+fireBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked then return end
+	triggerActionClick()
 end)
 
 local function findBestFovPriorityTarget(): (Player?, BasePart?, string?)
@@ -1401,11 +1461,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if not cam then return end
 
 	if now < state.shakeUntil then
-		local off = Vector3.new(
-			(math.random() - 0.5) * 0.6,
-			(math.random() - 0.5) * 0.6,
-			0
-		)
+		local off = Vector3.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
 		cam.CFrame = cam.CFrame * CFrame.new(off)
 	end
 
@@ -1455,6 +1511,47 @@ RunService.Heartbeat:Connect(function(dt: number)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not char or not hum or not root or hum.Health <= 0 then
 		state.currentCoin = nil
+		return
+	end
+
+	-- Авто-охота по роли: Шериф -> Убийца, Убийца -> Шериф
+	if CFG.AutoRoleHuntEnabled then
+		local myRole = detectPlayerRole(localPlayer)
+		local enemyRole = (myRole == "Sheriff") and "Murderer" or ((myRole == "Murderer") and "Sheriff" or nil)
+		if enemyRole then
+			local enemyPlr, enemyRoot = findPlayerByRole(enemyRole)
+			if enemyPlr and enemyRoot and (now - state.lastHuntClock) >= CFG.HuntInterval then
+				state.lastHuntClock = now
+				equipWeaponForRole(myRole)
+				local backPos = enemyRoot.CFrame * CFrame.new(0, 0, 3.2)
+				root.CFrame = CFrame.lookAt(backPos.Position, enemyRoot.Position)
+				local cam = Workspace.CurrentCamera
+				if cam then
+					cam.CFrame = CFrame.lookAt(cam.CFrame.Position, enemyRoot.Position)
+				end
+				triggerActionClick()
+				statusLbl.Text = string.format("Охота (%s): %s", myRole == "Sheriff" and "Шериф" or "Убийца", enemyPlr.Name)
+			end
+			return
+		end
+	end
+
+	-- Жёсткий авто-фарм (ТП по монеткам)
+	if CFG.HardFarmTpEnabled then
+		if (now - state.lastHardFarmClock) >= CFG.HardFarmInterval then
+			state.lastHardFarmClock = now
+			local coin = findNearestCoin(root.Position, now)
+			if coin then
+				local yawOnly = CFrame.fromOrientation(0, select(2, root.CFrame:ToOrientation()), 0)
+				root.CFrame = CFrame.new(coin.Position + Vector3.new(0, CFG.HoverHeight, 0)) * yawOnly
+				state.ignoredCoins[coin] = now + 1.0
+				state.collectedCount += 1
+				counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount)
+				statusLbl.Text = "Статус: жёсткий ТП-фарм"
+			else
+				statusLbl.Text = "Статус: ждём монетки"
+			end
+		end
 		return
 	end
 
