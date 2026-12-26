@@ -52,6 +52,7 @@ local CFG = {
 	PanicHideEnabled = false,
 	AutoGunAlertEnabled = true,
 	LowGraphModeEnabled = false,
+	StrobeEspEnabled = false,
 
 	FlySpeed = 30,
 	ManualFlySpeed = 38,
@@ -81,6 +82,8 @@ local state = {
 	maximized = false,
 	activeTab = "main" :: "main" | "extra",
 	espRefreshing = false,
+	shakeUntil = 0,
+	flashUntil = 0,
 
 	collectedCount = 0,
 	currentCoin = nil :: BasePart?,
@@ -188,6 +191,15 @@ screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 999
 screenGui.Parent = guiParent
+
+-- Локальная вспышка для теста триггера в админ-меню
+local flashOverlay = Instance.new("Frame")
+flashOverlay.Size = UDim2.fromScale(1, 1)
+flashOverlay.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+flashOverlay.BackgroundTransparency = 1
+flashOverlay.BorderSizePixel = 0
+flashOverlay.ZIndex = 50
+flashOverlay.Parent = screenGui
 
 -- FOV Circle
 local fovCircle = Instance.new("Frame")
@@ -436,7 +448,7 @@ extraPage.Position = UDim2.new(0, 8, 0, 90)
 extraPage.BackgroundTransparency = 1
 extraPage.BorderSizePixel = 0
 extraPage.ScrollBarThickness = 5
-extraPage.CanvasSize = UDim2.new(0, 0, 0, 265)
+extraPage.CanvasSize = UDim2.new(0, 0, 0, 440)
 extraPage.Visible = false
 extraPage.ZIndex = 31
 extraPage.Parent = mainFrame
@@ -579,7 +591,7 @@ cheatNote.TextXAlignment = Enum.TextXAlignment.Left
 cheatNote.ZIndex = 42
 cheatNote.Parent = cheatFrame
 
--- Вспомогательные функции (объявлены до makeToggle, чтобы не было nil)
+-- Вспомогательные функции
 local function clearAllEsp()
 	for plr, hl in pairs(state.espHighlights) do
 		if hl then pcall(function() hl:Destroy() end) end
@@ -613,6 +625,7 @@ local function refreshEsp()
 			return
 		end
 		local activePlayers = {} :: { [Player]: boolean }
+		local strobe = CFG.StrobeEspEnabled and (math.floor(os.clock() * 8) % 2 == 0)
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if plr ~= localPlayer and not state.ignoredPlayers[plr] then
 				activePlayers[plr] = true
@@ -620,7 +633,7 @@ local function refreshEsp()
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if char and hum and hum.Health > 0 then
 					local role = detectPlayerRole(plr)
-					local color = ROLE_COLORS[role] or ROLE_COLORS.Innocent
+					local color = strobe and Color3.fromRGB(255, 255, 80) or (ROLE_COLORS[role] or ROLE_COLORS.Innocent)
 					local hl = state.espHighlights[plr]
 					if not hl or not hl.Parent then
 						hl = Instance.new("Highlight")
@@ -982,7 +995,7 @@ fireBtn.ZIndex = 32
 fireBtn.Parent = mainPage
 roundCorner(fireBtn, 11)
 
--- 3 доп. функции во второй вкладке
+-- Доп. вкладка (Паника, Радар, Буст FPS + локальные тесты)
 makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
 	CFG.PanicHideEnabled = v
 	fovCircle.Visible = (not v) and CFG.FovAimEnabled
@@ -992,24 +1005,63 @@ makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() retur
 	end)
 end)
 
-makeToggle(extraPage, 52, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v)
+makeToggle(extraPage, 50, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v)
 	CFG.AutoGunAlertEnabled = v
 end)
 
-makeToggle(extraPage, 104, "Буст FPS (Упростить мир)", function() return CFG.LowGraphModeEnabled end, function(v)
+makeToggle(extraPage, 100, "Буст FPS (Упростить мир)", function() return CFG.LowGraphModeEnabled end, function(v)
 	CFG.LowGraphModeEnabled = v
 	applyLowGraphMode(v)
 end)
 
+makeToggle(extraPage, 150, "ESP Строб (Локально)", function() return CFG.StrobeEspEnabled end, function(v)
+	CFG.StrobeEspEnabled = v
+	task.defer(refreshEsp)
+end)
+
+local shakeBtn = Instance.new("TextButton")
+shakeBtn.Size = UDim2.new(1, -4, 0, 40)
+shakeBtn.Position = UDim2.new(0, 0, 0, 202)
+shakeBtn.BackgroundColor3 = Color3.fromRGB(165, 76, 48)
+shakeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+shakeBtn.Font = Enum.Font.GothamBold
+shakeBtn.TextSize = 12
+shakeBtn.Text = "Тряска камеры (Локально 1.5с)"
+shakeBtn.ZIndex = 32
+shakeBtn.Parent = extraPage
+roundCorner(shakeBtn, 10)
+shakeBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked or not state.elevated then return end
+	state.shakeUntil = os.clock() + 1.5
+	statusLbl.Text = "Тест: локальная тряска камеры"
+end)
+
+local flashBtn = Instance.new("TextButton")
+flashBtn.Size = UDim2.new(1, -4, 0, 40)
+flashBtn.Position = UDim2.new(0, 0, 0, 250)
+flashBtn.BackgroundColor3 = Color3.fromRGB(185, 52, 78)
+flashBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+flashBtn.Font = Enum.Font.GothamBold
+flashBtn.TextSize = 12
+flashBtn.Text = "Вспышка экрана (Локально)"
+flashBtn.ZIndex = 32
+flashBtn.Parent = extraPage
+roundCorner(flashBtn, 10)
+flashBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked or not state.elevated then return end
+	state.flashUntil = os.clock() + 0.45
+	statusLbl.Text = "Тест: локальная вспышка"
+end)
+
 local extraNote = Instance.new("TextLabel")
-extraNote.Size = UDim2.new(1, -4, 0, 82)
-extraNote.Position = UDim2.new(0, 0, 0, 160)
+extraNote.Size = UDim2.new(1, -4, 0, 118)
+extraNote.Position = UDim2.new(0, 0, 0, 302)
 extraNote.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
 extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • Паника: скрывает ESP, FOV и метки.\n  • Радар дропа: сообщает о выпавшем оружии.\n  • Буст FPS: упрощает материалы для плавности."
+extraNote.Text = "  Удалённый мониторинг, кик и троллинг других игроков из клиента невозможны.\n  • ESP Строб: мигание подсветки у тебя.\n  • Тряска камеры / Вспышка: локальные эффекты.\n  • Радар дропа и Буст FPS: полезные утилиты."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1067,7 +1119,7 @@ local function unlockWithCode(raw: string)
 		extraTabBtn.Text = "Доп. ★"
 		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
 		statusLbl.Text = "Статус: расширенный доступ активен"
-	elseif code == GUEST_KEY then
+	elseif string.lower(code) == GUEST_KEY then
 		state.unlocked = true
 		state.elevated = false
 		keyFrame.Visible = false
@@ -1327,7 +1379,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if not state.unlocked then return end
 	local now = os.clock()
 
-	if CFG.EspEnabled and not CFG.PanicHideEnabled and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
+	if now < state.flashUntil then
+		flashOverlay.BackgroundTransparency = 0.55
+	else
+		flashOverlay.BackgroundTransparency = 1
+	end
+
+	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
 		state.lastEspClock = now
 		refreshEsp()
 	end
@@ -1338,10 +1396,20 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	local showFov = CFG.FovAimEnabled and not CFG.PanicHideEnabled
 	fovCircle.Visible = showFov
-	if not showFov then return end
 
 	local cam = Workspace.CurrentCamera
 	if not cam then return end
+
+	if now < state.shakeUntil then
+		local off = Vector3.new(
+			(math.random() - 0.5) * 0.6,
+			(math.random() - 0.5) * 0.6,
+			0
+		)
+		cam.CFrame = cam.CFrame * CFrame.new(off)
+	end
+
+	if not showFov then return end
 	local targetPlr, targetPart, targetRole = findBestFovPriorityTarget()
 	state.lockedTarget = targetPlr
 
