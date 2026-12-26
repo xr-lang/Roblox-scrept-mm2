@@ -37,7 +37,7 @@ if guiParent:FindFirstChild(GUI_NAME) then
 	pcall(function() guiParent[GUI_NAME]:Destroy() end)
 end
 
-local GUEST_KEY = "MM2-GUEST-88"
+local GUEST_KEY = "mm2"
 local MASTER_KEY = "18958503"
 
 local CFG = {
