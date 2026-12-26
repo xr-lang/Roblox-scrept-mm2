@@ -65,7 +65,7 @@ local CFG = {
 
 	FovRadius = 115,
 	AimSmoothness = 0.28,
-	EspRefreshInterval = 0.35,
+	EspRefreshInterval = 0.2,
 
 	AntiAfkInterval = 600,
 
@@ -80,6 +80,7 @@ local state = {
 	elevated = false,
 	maximized = false,
 	activeTab = "main" :: "main" | "extra",
+	espRefreshing = false,
 
 	collectedCount = 0,
 	currentCoin = nil :: BasePart?,
@@ -218,7 +219,7 @@ roundCorner(openBtn, 14)
 addStroke(openBtn, Color3.fromRGB(245, 196, 66), 1.5, 0.15)
 
 --====================================================================--
---  1. ОКНО КЛЮЧА (КОМПАКТНОЕ, АДАПТИВНОЕ ПОД ТЕЛЕФОН)                 --
+--  1. ОКНО КЛЮЧА                                                     --
 --====================================================================--
 local keyFrame = Instance.new("Frame")
 keyFrame.Name = "KeyGateFrame"
@@ -312,7 +313,7 @@ keyStatus.ZIndex = 62
 keyStatus.Parent = keyFrame
 
 --====================================================================--
---  2. АДАПТИВНОЕ ОКНО МЕНЮ (ПОМЕЩАЕТСЯ НА ЭКРАН + РАЗВОРАЧИВАЕТСЯ)    --
+--  2. АДАПТИВНОЕ ОКНО МЕНЮ                                           --
 --====================================================================--
 local COMPACT_POS = UDim2.new(0.03, 0, 0.10, 0)
 local COMPACT_SIZE = UDim2.new(0.94, 0, 0.80, 0)
@@ -359,7 +360,6 @@ titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.ZIndex = 32
 titleLbl.Parent = header
 
--- Кнопка разворота на весь экран (как в Windows)
 local expandBtn = Instance.new("TextButton")
 expandBtn.Size = UDim2.new(0, 36, 0, 30)
 expandBtn.Position = UDim2.new(1, -124, 0, 7)
@@ -440,146 +440,6 @@ extraPage.CanvasSize = UDim2.new(0, 0, 0, 265)
 extraPage.Visible = false
 extraPage.ZIndex = 31
 extraPage.Parent = mainFrame
-
-local togglePainters = {} :: { () -> () }
-
-local function makeToggle(parent: GuiObject, y: number, text: string, getter: () -> boolean, onChange: (boolean) -> ())
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -4, 0, 42)
-	btn.Position = UDim2.new(0, 0, 0, y)
-	btn.BorderSizePixel = 0
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 13
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.ZIndex = 32
-	btn.Parent = parent
-	roundCorner(btn, 11)
-	local stroke = addStroke(btn, Color3.fromRGB(100, 112, 145), 1.2, 0.35)
-
-	local function repaint()
-		local active = getter()
-		if active then
-			btn.Text = text .. " • ВКЛ"
-			btn.BackgroundColor3 = Color3.fromRGB(24, 154, 98)
-			stroke.Color = Color3.fromRGB(108, 250, 174)
-			stroke.Transparency = 0.15
-		else
-			btn.Text = text .. " • ВЫКЛ"
-			btn.BackgroundColor3 = Color3.fromRGB(36, 41, 56)
-			stroke.Color = Color3.fromRGB(100, 112, 145)
-			stroke.Transparency = 0.45
-		end
-	end
-
-	table.insert(togglePainters, repaint)
-	repaint()
-
-	btn.MouseButton1Click:Connect(function()
-		if not state.unlocked then return end
-		onChange(not getter())
-		for _, fn in ipairs(togglePainters) do fn() end
-	end)
-	return btn
-end
-
-makeToggle(mainPage, 0, "Авто-фарм монет", function() return CFG.AutoFarm end, function(v)
-	CFG.AutoFarm = v
-	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if v and root and not state.spawnAnchor then state.spawnAnchor = root.Position end
-	if not v then state.currentCoin = nil end
-end)
-
-makeToggle(mainPage, 50, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
-	CFG.FlyEnabled = v
-	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if hum then hum.PlatformStand = false end
-end)
-
-makeToggle(mainPage, 100, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
-	CFG.NoclipEnabled = v
-	if not v then applyNoclip(localPlayer.Character, false) end
-end)
-
-makeToggle(mainPage, 150, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
-	CFG.EspEnabled = v
-	refreshEsp()
-end)
-
-makeToggle(mainPage, 200, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
-	CFG.FovAimEnabled = v
-	fovCircle.Visible = v and not CFG.PanicHideEnabled
-	if not v then
-		state.lockedTarget = nil
-		targetLbl.Text = "Цель FOV: нет"
-	end
-end)
-
-makeToggle(mainPage, 250, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
-	CFG.CheaterScanEnabled = v
-	cheatFrame.Visible = v
-	refreshAllCheatBillboards()
-	if v then renderCheatList() end
-end)
-
-makeToggle(mainPage, 300, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
-	CFG.AntiAfkEnabled = v
-	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
-end)
-
-local gunTpBtn = Instance.new("TextButton")
-gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
-gunTpBtn.Position = UDim2.new(0, 0, 0, 350)
-gunTpBtn.BackgroundColor3 = Color3.fromRGB(58, 110, 212)
-gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-gunTpBtn.Font = Enum.Font.GothamBold
-gunTpBtn.TextSize = 13
-gunTpBtn.Text = "Безопасный ТП к оружию"
-gunTpBtn.ZIndex = 32
-gunTpBtn.Parent = mainPage
-roundCorner(gunTpBtn, 11)
-
-local fireBtn = Instance.new("TextButton")
-fireBtn.Size = UDim2.new(1, -4, 0, 42)
-fireBtn.Position = UDim2.new(0, 0, 0, 400)
-fireBtn.BackgroundColor3 = Color3.fromRGB(218, 78, 56)
-fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-fireBtn.Font = Enum.Font.GothamBold
-fireBtn.TextSize = 13
-fireBtn.Text = "Выстрел / Бросок в цель"
-fireBtn.ZIndex = 32
-fireBtn.Parent = mainPage
-roundCorner(fireBtn, 11)
-
--- 3 доп. функции во второй вкладке
-makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
-	CFG.PanicHideEnabled = v
-	fovCircle.Visible = (not v) and CFG.FovAimEnabled
-	refreshEsp()
-	refreshAllCheatBillboards()
-end)
-
-makeToggle(extraPage, 52, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v)
-	CFG.AutoGunAlertEnabled = v
-end)
-
-makeToggle(extraPage, 104, "Буст FPS (Упростить мир)", function() return CFG.LowGraphModeEnabled end, function(v)
-	CFG.LowGraphModeEnabled = v
-	applyLowGraphMode(v)
-end)
-
-local extraNote = Instance.new("TextLabel")
-extraNote.Size = UDim2.new(1, -4, 0, 82)
-extraNote.Position = UDim2.new(0, 0, 0, 160)
-extraNote.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
-extraNote.Font = Enum.Font.Gotham
-extraNote.TextSize = 11
-extraNote.TextWrapped = true
-extraNote.Text = "  • Паника: скрывает ESP, FOV и метки.\n  • Радар дропа: сообщает о выпавшем оружии.\n  • Буст FPS: упрощает материалы для плавности."
-extraNote.TextXAlignment = Enum.TextXAlignment.Left
-extraNote.ZIndex = 32
-extraNote.Parent = extraPage
-roundCorner(extraNote, 11)
 
 -- Нижняя карточка статуса
 local statsCard = Instance.new("Frame")
@@ -719,95 +579,77 @@ cheatNote.TextXAlignment = Enum.TextXAlignment.Left
 cheatNote.ZIndex = 42
 cheatNote.Parent = cheatFrame
 
--- Разворот окна (как в Windows)
-expandBtn.MouseButton1Click:Connect(function()
-	state.maximized = not state.maximized
-	if state.maximized then
-		mainFrame.Position = FULL_POS
-		mainFrame.Size = FULL_SIZE
-		expandBtn.Text = "❐"
-	else
-		mainFrame.Position = COMPACT_POS
-		mainFrame.Size = COMPACT_SIZE
-		expandBtn.Text = "⛶"
-	end
-end)
-
--- Вкладки и ключ
-local function switchTab(tab: "main" | "extra")
-	if tab == "extra" and not state.elevated then
-		statusLbl.Text = "Вкладка недоступна для этого ключа"
-		return
-	end
-	state.activeTab = tab
-	mainPage.Visible = (tab == "main")
-	extraPage.Visible = (tab == "extra")
-
-	if tab == "main" then
-		mainTabBtn.BackgroundColor3 = Color3.fromRGB(58, 118, 245)
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
-	else
-		mainTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
+-- Вспомогательные функции (объявлены до makeToggle, чтобы не было nil)
+local function clearAllEsp()
+	for plr, hl in pairs(state.espHighlights) do
+		if hl then pcall(function() hl:Destroy() end) end
+		state.espHighlights[plr] = nil
 	end
 end
 
-mainTabBtn.MouseButton1Click:Connect(function() switchTab("main") end)
-extraTabBtn.MouseButton1Click:Connect(function() switchTab("extra") end)
-
-guestKeyBtn.MouseButton1Click:Connect(function()
-	keyInput.Text = GUEST_KEY
-	keyStatus.Text = "Подставлен гостевой ключ"
-end)
-
-local function unlockWithCode(raw: string)
-	local code = string.gsub(raw, "%s+", "")
-	if code == MASTER_KEY then
-		state.unlocked = true
-		state.elevated = true
-		keyFrame.Visible = false
-		mainFrame.Visible = true
-		titleLbl.Text = "MM2 Mobile • PRO"
-		extraTabBtn.Text = "Доп. ★"
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
-		statusLbl.Text = "Статус: расширенный доступ активен"
-	elseif code == GUEST_KEY then
-		state.unlocked = true
-		state.elevated = false
-		keyFrame.Visible = false
-		mainFrame.Visible = true
-		titleLbl.Text = "MM2 Mobile • Guest"
-		extraTabBtn.Text = "Доп. 🔒"
-		statusLbl.Text = "Статус: гостевой доступ активен"
-	else
-		keyStatus.Text = "Неверный ключ"
-		keyStroke.Color = Color3.fromRGB(235, 68, 76)
+local function detectPlayerRole(plr: Player): string
+	local char = plr.Character
+	local bp = plr:FindFirstChildOfClass("Backpack")
+	local function checkContainer(container: Instance?): string?
+		if not container then return nil end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") then
+				local low = string.lower(item.Name)
+				if low == "knife" or string.find(low, "knife", 1, true) then return "Murderer" end
+				if low == "gun" or low == "revolver" or string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then return "Sheriff" end
+			end
+		end
+		return nil
 	end
+	return checkContainer(char) or checkContainer(bp) or "Innocent"
 end
 
-submitKeyBtn.MouseButton1Click:Connect(function() unlockWithCode(keyInput.Text) end)
-keyInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then unlockWithCode(keyInput.Text) end
-end)
+local function refreshEsp()
+	if state.espRefreshing then return end
+	state.espRefreshing = true
+	local ok, err = pcall(function()
+		if not state.unlocked or CFG.PanicHideEnabled or not CFG.EspEnabled then
+			clearAllEsp()
+			return
+		end
+		local activePlayers = {} :: { [Player]: boolean }
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= localPlayer and not state.ignoredPlayers[plr] then
+				activePlayers[plr] = true
+				local char = plr.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if char and hum and hum.Health > 0 then
+					local role = detectPlayerRole(plr)
+					local color = ROLE_COLORS[role] or ROLE_COLORS.Innocent
+					local hl = state.espHighlights[plr]
+					if not hl or not hl.Parent then
+						hl = Instance.new("Highlight")
+						hl.Name = "_Mm2RoleEsp"
+						hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						hl.FillTransparency = 0.55
+						hl.OutlineTransparency = 0.05
+						hl.Parent = guiParent
+						state.espHighlights[plr] = hl
+					end
+					if hl.Adornee ~= char then hl.Adornee = char end
+					if hl.FillColor ~= color then hl.FillColor = color end
+					if hl.OutlineColor ~= color then hl.OutlineColor = color end
+				elseif state.espHighlights[plr] then
+					state.espHighlights[plr].Adornee = nil
+				end
+			end
+		end
+		for plr, hl in pairs(state.espHighlights) do
+			if not activePlayers[plr] then
+				if hl then pcall(function() hl:Destroy() end) end
+				state.espHighlights[plr] = nil
+			end
+		end
+	end)
+	state.espRefreshing = false
+	if not ok then warn("[MM2 ESP]", err) end
+end
 
-closeBtn.MouseButton1Click:Connect(function()
-	mainFrame.Visible = false
-	cheatFrame.Visible = false
-	openBtn.Visible = true
-end)
-
-openBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then
-		keyFrame.Visible = true
-		openBtn.Visible = false
-		return
-	end
-	mainFrame.Visible = true
-	cheatFrame.Visible = CFG.CheaterScanEnabled
-	openBtn.Visible = false
-end)
-
--- Логика детектора и репорта
 local function clearCheatBillboards()
 	for plr, bb in pairs(state.cheatBillboards) do
 		if bb then pcall(function() bb:Destroy() end) end
@@ -977,6 +819,290 @@ local function renderCheatList()
 	end
 end
 
+local function applyNoclip(char: Model?, enabled: boolean)
+	if not char then return end
+	if enabled then
+		state.noclipActive = true
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				if state.savedParts[part] == nil then state.savedParts[part] = part.CanCollide end
+				part.CanCollide = false
+			end
+		end
+	elseif state.noclipActive then
+		state.noclipActive = false
+		for part, orig in pairs(state.savedParts) do
+			if part and part.Parent then part.CanCollide = orig end
+		end
+		table.clear(state.savedParts)
+	end
+end
+
+local function applyLowGraphMode(enabled: boolean)
+	task.spawn(function()
+		if enabled then
+			local count = 0
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if obj:IsA("BasePart") and state.savedMaterial[obj] == nil then
+					state.savedMaterial[obj] = obj.Material
+					obj.Material = Enum.Material.SmoothPlastic
+					count += 1
+					if count % 250 == 0 then task.wait() end
+				end
+			end
+		else
+			local count = 0
+			for part, mat in pairs(state.savedMaterial) do
+				if part and part.Parent then part.Material = mat end
+				count += 1
+				if count % 250 == 0 then task.wait() end
+			end
+			table.clear(state.savedMaterial)
+		end
+	end)
+end
+
+-- Тумблеры с мгновенным откликом UI
+local togglePainters = {} :: { () -> () }
+
+local function makeToggle(parent: GuiObject, y: number, text: string, getter: () -> boolean, onChange: (boolean) -> ())
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -4, 0, 42)
+	btn.Position = UDim2.new(0, 0, 0, y)
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 13
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.ZIndex = 32
+	btn.Parent = parent
+	roundCorner(btn, 11)
+	local stroke = addStroke(btn, Color3.fromRGB(100, 112, 145), 1.2, 0.35)
+
+	local function paintState(active: boolean)
+		if active then
+			btn.Text = text .. " • ВКЛ"
+			btn.BackgroundColor3 = Color3.fromRGB(24, 154, 98)
+			stroke.Color = Color3.fromRGB(108, 250, 174)
+			stroke.Transparency = 0.15
+		else
+			btn.Text = text .. " • ВЫКЛ"
+			btn.BackgroundColor3 = Color3.fromRGB(36, 41, 56)
+			stroke.Color = Color3.fromRGB(100, 112, 145)
+			stroke.Transparency = 0.45
+		end
+	end
+
+	local function repaint()
+		paintState(getter())
+	end
+
+	table.insert(togglePainters, repaint)
+	repaint()
+
+	btn.MouseButton1Click:Connect(function()
+		if not state.unlocked then return end
+		local nextVal = not getter()
+		paintState(nextVal)
+		task.defer(function()
+			onChange(nextVal)
+			for _, fn in ipairs(togglePainters) do fn() end
+		end)
+	end)
+	return btn
+end
+
+makeToggle(mainPage, 0, "Авто-фарм монет", function() return CFG.AutoFarm end, function(v)
+	CFG.AutoFarm = v
+	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if v and root and not state.spawnAnchor then state.spawnAnchor = root.Position end
+	if not v then state.currentCoin = nil end
+end)
+
+makeToggle(mainPage, 50, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
+	CFG.FlyEnabled = v
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end)
+
+makeToggle(mainPage, 100, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
+	CFG.NoclipEnabled = v
+	if not v then applyNoclip(localPlayer.Character, false) end
+end)
+
+makeToggle(mainPage, 150, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
+	CFG.EspEnabled = v
+	state.lastEspClock = os.clock()
+	task.defer(refreshEsp)
+end)
+
+makeToggle(mainPage, 200, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
+	CFG.FovAimEnabled = v
+	fovCircle.Visible = v and not CFG.PanicHideEnabled
+	if not v then
+		state.lockedTarget = nil
+		targetLbl.Text = "Цель FOV: нет"
+	end
+end)
+
+makeToggle(mainPage, 250, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
+	CFG.CheaterScanEnabled = v
+	cheatFrame.Visible = v
+	task.defer(function()
+		refreshAllCheatBillboards()
+		if v then renderCheatList() end
+	end)
+end)
+
+makeToggle(mainPage, 300, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
+	CFG.AntiAfkEnabled = v
+	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
+end)
+
+local gunTpBtn = Instance.new("TextButton")
+gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
+gunTpBtn.Position = UDim2.new(0, 0, 0, 350)
+gunTpBtn.BackgroundColor3 = Color3.fromRGB(58, 110, 212)
+gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+gunTpBtn.Font = Enum.Font.GothamBold
+gunTpBtn.TextSize = 13
+gunTpBtn.Text = "Безопасный ТП к оружию"
+gunTpBtn.ZIndex = 32
+gunTpBtn.Parent = mainPage
+roundCorner(gunTpBtn, 11)
+
+local fireBtn = Instance.new("TextButton")
+fireBtn.Size = UDim2.new(1, -4, 0, 42)
+fireBtn.Position = UDim2.new(0, 0, 0, 400)
+fireBtn.BackgroundColor3 = Color3.fromRGB(218, 78, 56)
+fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fireBtn.Font = Enum.Font.GothamBold
+fireBtn.TextSize = 13
+fireBtn.Text = "Выстрел / Бросок в цель"
+fireBtn.ZIndex = 32
+fireBtn.Parent = mainPage
+roundCorner(fireBtn, 11)
+
+-- 3 доп. функции во второй вкладке
+makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
+	CFG.PanicHideEnabled = v
+	fovCircle.Visible = (not v) and CFG.FovAimEnabled
+	task.defer(function()
+		refreshEsp()
+		refreshAllCheatBillboards()
+	end)
+end)
+
+makeToggle(extraPage, 52, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v)
+	CFG.AutoGunAlertEnabled = v
+end)
+
+makeToggle(extraPage, 104, "Буст FPS (Упростить мир)", function() return CFG.LowGraphModeEnabled end, function(v)
+	CFG.LowGraphModeEnabled = v
+	applyLowGraphMode(v)
+end)
+
+local extraNote = Instance.new("TextLabel")
+extraNote.Size = UDim2.new(1, -4, 0, 82)
+extraNote.Position = UDim2.new(0, 0, 0, 160)
+extraNote.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
+extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
+extraNote.Font = Enum.Font.Gotham
+extraNote.TextSize = 11
+extraNote.TextWrapped = true
+extraNote.Text = "  • Паника: скрывает ESP, FOV и метки.\n  • Радар дропа: сообщает о выпавшем оружии.\n  • Буст FPS: упрощает материалы для плавности."
+extraNote.TextXAlignment = Enum.TextXAlignment.Left
+extraNote.ZIndex = 32
+extraNote.Parent = extraPage
+roundCorner(extraNote, 11)
+
+-- Разворот окна (как в Windows)
+expandBtn.MouseButton1Click:Connect(function()
+	state.maximized = not state.maximized
+	if state.maximized then
+		mainFrame.Position = FULL_POS
+		mainFrame.Size = FULL_SIZE
+		expandBtn.Text = "❐"
+	else
+		mainFrame.Position = COMPACT_POS
+		mainFrame.Size = COMPACT_SIZE
+		expandBtn.Text = "⛶"
+	end
+end)
+
+-- Вкладки и ключ
+local function switchTab(tab: "main" | "extra")
+	if tab == "extra" and not state.elevated then
+		statusLbl.Text = "Вкладка недоступна для этого ключа"
+		return
+	end
+	state.activeTab = tab
+	mainPage.Visible = (tab == "main")
+	extraPage.Visible = (tab == "extra")
+
+	if tab == "main" then
+		mainTabBtn.BackgroundColor3 = Color3.fromRGB(58, 118, 245)
+		extraTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
+	else
+		mainTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
+		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
+	end
+end
+
+mainTabBtn.MouseButton1Click:Connect(function() switchTab("main") end)
+extraTabBtn.MouseButton1Click:Connect(function() switchTab("extra") end)
+
+guestKeyBtn.MouseButton1Click:Connect(function()
+	keyInput.Text = GUEST_KEY
+	keyStatus.Text = "Подставлен гостевой ключ"
+end)
+
+local function unlockWithCode(raw: string)
+	local code = string.gsub(raw, "%s+", "")
+	if code == MASTER_KEY then
+		state.unlocked = true
+		state.elevated = true
+		keyFrame.Visible = false
+		mainFrame.Visible = true
+		titleLbl.Text = "MM2 Mobile • PRO"
+		extraTabBtn.Text = "Доп. ★"
+		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
+		statusLbl.Text = "Статус: расширенный доступ активен"
+	elseif code == GUEST_KEY then
+		state.unlocked = true
+		state.elevated = false
+		keyFrame.Visible = false
+		mainFrame.Visible = true
+		titleLbl.Text = "MM2 Mobile • Guest"
+		extraTabBtn.Text = "Доп. 🔒"
+		statusLbl.Text = "Статус: гостевой доступ активен"
+	else
+		keyStatus.Text = "Неверный ключ"
+		keyStroke.Color = Color3.fromRGB(235, 68, 76)
+	end
+end
+
+submitKeyBtn.MouseButton1Click:Connect(function() unlockWithCode(keyInput.Text) end)
+keyInput.FocusLost:Connect(function(enterPressed)
+	if enterPressed then unlockWithCode(keyInput.Text) end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+	cheatFrame.Visible = false
+	openBtn.Visible = true
+end)
+
+openBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked then
+		keyFrame.Visible = true
+		openBtn.Visible = false
+		return
+	end
+	mainFrame.Visible = true
+	cheatFrame.Visible = CFG.CheaterScanEnabled
+	openBtn.Visible = false
+end)
+
 local function flagPlayer(plr: Player, reason: string)
 	local rec = state.flagged[plr]
 	if not rec then
@@ -1048,105 +1174,6 @@ clearLogBtn.MouseButton1Click:Connect(function()
 	clearCheatBillboards()
 	renderCheatList()
 end)
-
-local function clearAllEsp()
-	for plr, hl in pairs(state.espHighlights) do
-		if hl then pcall(function() hl:Destroy() end) end
-		state.espHighlights[plr] = nil
-	end
-end
-
-local function detectPlayerRole(plr: Player): string
-	local char = plr.Character
-	local bp = plr:FindFirstChildOfClass("Backpack")
-	local function checkContainer(container: Instance?): string?
-		if not container then return nil end
-		for _, item in ipairs(container:GetChildren()) do
-			if item:IsA("Tool") then
-				local low = string.lower(item.Name)
-				if low == "knife" or string.find(low, "knife", 1, true) then return "Murderer" end
-				if low == "gun" or low == "revolver" or string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then return "Sheriff" end
-			end
-		end
-		return nil
-	end
-	return checkContainer(char) or checkContainer(bp) or "Innocent"
-end
-
-local function refreshEsp()
-	if not state.unlocked or CFG.PanicHideEnabled or not CFG.EspEnabled then
-		clearAllEsp()
-		return
-	end
-	local activePlayers = {} :: { [Player]: boolean }
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= localPlayer and not state.ignoredPlayers[plr] then
-			activePlayers[plr] = true
-			local char = plr.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if char and hum and hum.Health > 0 then
-				local role = detectPlayerRole(plr)
-				local color = ROLE_COLORS[role] or ROLE_COLORS.Innocent
-				local hl = state.espHighlights[plr]
-				if not hl or not hl.Parent then
-					hl = Instance.new("Highlight")
-					hl.Name = "_Mm2RoleEsp"
-					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hl.FillTransparency = 0.55
-					hl.OutlineTransparency = 0.05
-					hl.Parent = guiParent
-					state.espHighlights[plr] = hl
-				end
-				hl.Adornee = char
-				hl.FillColor = color
-				hl.OutlineColor = color
-			elseif state.espHighlights[plr] then
-				state.espHighlights[plr].Adornee = nil
-			end
-		end
-	end
-	for plr, hl in pairs(state.espHighlights) do
-		if not activePlayers[plr] then
-			if hl then pcall(function() hl:Destroy() end) end
-			state.espHighlights[plr] = nil
-		end
-	end
-end
-
-function applyNoclip(char: Model?, enabled: boolean)
-	if not char then return end
-	if enabled then
-		state.noclipActive = true
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				if state.savedParts[part] == nil then state.savedParts[part] = part.CanCollide end
-				part.CanCollide = false
-			end
-		end
-	elseif state.noclipActive then
-		state.noclipActive = false
-		for part, orig in pairs(state.savedParts) do
-			if part and part.Parent then part.CanCollide = orig end
-		end
-		table.clear(state.savedParts)
-	end
-end
-
-function applyLowGraphMode(enabled: boolean)
-	if enabled then
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("BasePart") and state.savedMaterial[obj] == nil then
-				state.savedMaterial[obj] = obj.Material
-				obj.Material = Enum.Material.SmoothPlastic
-			end
-		end
-	else
-		for part, mat in pairs(state.savedMaterial) do
-			if part and part.Parent then part.Material = mat end
-		end
-		table.clear(state.savedMaterial)
-	end
-end
 
 local function findDroppedGunPart(): BasePart?
 	for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -1443,5 +1470,5 @@ localPlayer.CharacterAdded:Connect(function(char)
 	state.noclipActive = false
 	local root = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	if root then state.spawnAnchor = root.Position end
-	if CFG.EspEnabled then task.wait(0.3) refreshEsp() end
+	if CFG.EspEnabled then task.defer(refreshEsp) end
 end)
