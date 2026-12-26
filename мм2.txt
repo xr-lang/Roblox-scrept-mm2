@@ -1,7 +1,5 @@
 --====================================================================--
---  MM2 | FULL SUITE + ПОИСК ЧИТЕРОВ (CLIENT)                         --
---  Авто-фарм, Fly, Noclip, ВХ (роли), FOV-аим + отдельное окно       --
---  детектора подозрительных игроков на сервере.                      --
+--  MM2 | FULL SUITE + ПОИСК ЧИТЕРОВ + ANTI-AFK & GUN TP (CLIENT)     --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -46,6 +44,7 @@ local CFG = {
 	EspEnabled = false,
 	FovAimEnabled = false,
 	CheaterScanEnabled = false,
+	AntiAfkEnabled = true,
 
 	FlySpeed = 30,
 	ManualFlySpeed = 38,
@@ -60,11 +59,12 @@ local CFG = {
 	AimSmoothness = 0.28,
 	EspRefreshInterval = 0.35,
 
-	-- Пороги детектора читеров
+	AntiAfkInterval = 600,
+
 	ScanRefresh = 0.35,
-	SpeedThreshold = 34,     -- studs/sec (выше обычного бега)
-	TeleportThreshold = 22,  -- резкий скачок за один тик
-	AirTimeThreshold = 2.2,  -- секунд в воздухе без опоры
+	SpeedThreshold = 34,
+	TeleportThreshold = 22,
+	AirTimeThreshold = 2.2,
 }
 
 local state = {
@@ -74,6 +74,7 @@ local state = {
 	lastScanClock = 0,
 	lastEspClock = 0,
 	lastCheatClock = 0,
+	lastAntiAfkClock = 0,
 	spawnAnchor = nil :: Vector3?,
 	noclipActive = false,
 	savedParts = {} :: { [BasePart]: boolean },
@@ -82,7 +83,6 @@ local state = {
 	lockedTarget = nil :: Player?,
 	shotBoostUntil = 0,
 
-	-- Данные детектора
 	playerSamples = {} :: { [Player]: { pos: Vector3, time: number, airTime: number } },
 	flagged = {} :: { [Player]: { reasons: { [string]: number } } },
 }
@@ -146,8 +146,8 @@ addStroke(openBtn, Color3.fromRGB(245, 196, 66), 1.3, 0.2)
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 286, 0, 476)
-mainFrame.Position = UDim2.new(0, 18, 0.22, 0)
+mainFrame.Size = UDim2.new(0, 286, 0, 518)
+mainFrame.Position = UDim2.new(0, 18, 0.20, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -314,8 +314,8 @@ local function makeToggle(y: number, text: string, getter: () -> boolean, onChan
 end
 
 local fireBtn = Instance.new("TextButton")
-fireBtn.Size = UDim2.new(1, -24, 0, 38)
-fireBtn.Position = UDim2.new(0, 12, 0, 324)
+fireBtn.Size = UDim2.new(1, -24, 0, 36)
+fireBtn.Position = UDim2.new(0, 12, 0, 386)
 fireBtn.BackgroundColor3 = Color3.fromRGB(210, 75, 52)
 fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 fireBtn.Font = Enum.Font.GothamBold
@@ -327,8 +327,8 @@ roundCorner(fireBtn, 9)
 addStroke(fireBtn, Color3.fromRGB(255, 175, 110), 1.1, 0.25)
 
 local statsCard = Instance.new("Frame")
-statsCard.Size = UDim2.new(1, -24, 0, 92)
-statsCard.Position = UDim2.new(0, 12, 0, 370)
+statsCard.Size = UDim2.new(1, -24, 0, 82)
+statsCard.Position = UDim2.new(0, 12, 0, 428)
 statsCard.BackgroundColor3 = Color3.fromRGB(22, 25, 35)
 statsCard.BorderSizePixel = 0
 statsCard.ZIndex = 31
@@ -336,8 +336,8 @@ statsCard.Parent = mainFrame
 roundCorner(statsCard, 9)
 
 local counterLbl = Instance.new("TextLabel")
-counterLbl.Size = UDim2.new(1, -16, 0, 24)
-counterLbl.Position = UDim2.new(0, 8, 0, 6)
+counterLbl.Size = UDim2.new(1, -16, 0, 22)
+counterLbl.Position = UDim2.new(0, 8, 0, 5)
 counterLbl.BackgroundTransparency = 1
 counterLbl.Text = "Собрано за сессию: 0"
 counterLbl.TextColor3 = Color3.fromRGB(240, 246, 255)
@@ -348,8 +348,8 @@ counterLbl.ZIndex = 32
 counterLbl.Parent = statsCard
 
 local targetLbl = Instance.new("TextLabel")
-targetLbl.Size = UDim2.new(1, -16, 0, 20)
-targetLbl.Position = UDim2.new(0, 8, 0, 30)
+targetLbl.Size = UDim2.new(1, -16, 0, 18)
+targetLbl.Position = UDim2.new(0, 8, 0, 27)
 targetLbl.BackgroundTransparency = 1
 targetLbl.Text = "Цель FOV: нет"
 targetLbl.TextColor3 = Color3.fromRGB(255, 205, 120)
@@ -360,8 +360,8 @@ targetLbl.ZIndex = 32
 targetLbl.Parent = statsCard
 
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -16, 0, 32)
-statusLbl.Position = UDim2.new(0, 8, 0, 52)
+statusLbl.Size = UDim2.new(1, -16, 0, 30)
+statusLbl.Position = UDim2.new(0, 8, 0, 47)
 statusLbl.BackgroundTransparency = 1
 statusLbl.Text = "Статус: ожидание запуска"
 statusLbl.TextColor3 = Color3.fromRGB(170, 182, 205)
@@ -499,7 +499,6 @@ local function scanServerCheaters(now: number)
 						local horizSpeed = Vector3.new(delta.X, 0, delta.Z).Magnitude / dt
 						local dist = delta.Magnitude
 
-						-- 1) Проверка на полёт (висит в воздухе без опоры)
 						local groundHit = Workspace:Raycast(pos, Vector3.new(0, -6.5, 0), rayParams)
 						local airTime = prev.airTime
 						if not groundHit then
@@ -513,7 +512,6 @@ local function scanServerCheaters(now: number)
 							dirty = true
 						end
 
-						-- 2) Проверка на Noclip (отрезок прошёл сквозь твёрдую часть)
 						if dist >= 2.2 and dist <= 28 then
 							local wallHit = Workspace:Raycast(prev.pos, delta, rayParams)
 							if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and wallHit.Instance.Transparency < 0.85 then
@@ -522,7 +520,6 @@ local function scanServerCheaters(now: number)
 							end
 						end
 
-						-- 3) Проверка на Speed / Auto-Farm / Teleport
 						if dist >= CFG.TeleportThreshold then
 							flagPlayer(plr, "AutoFarm/TP")
 							dirty = true
@@ -654,6 +651,23 @@ local function applyNoclip(char: Model?, enabled: boolean)
 	end
 end
 
+-- Поиск выпавшего револьвера/оружия на карте
+local function findDroppedGunPart(): BasePart?
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local low = string.lower(obj.Name)
+			local parentLow = obj.Parent and string.lower(obj.Parent.Name) or ""
+			if (low == "gun" or low == "revolver" or parentLow == "gun" or parentLow == "revolver")
+				and not obj:IsDescendantOf(localPlayer.Character or Workspace)
+				and not Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model"))
+			then
+				return obj
+			end
+		end
+	end
+	return nil
+end
+
 makeToggle(50, "Авто-фарм монет", function() return CFG.AutoFarm end, function(v)
 	CFG.AutoFarm = v
 	local char = localPlayer.Character
@@ -700,6 +714,34 @@ makeToggle(260, "Поиск читеров", function() return CFG.CheaterScanEn
 	cheatFrame.Visible = v
 	if v then
 		renderCheatList()
+	end
+end)
+
+makeToggle(302, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
+	CFG.AntiAfkEnabled = v
+	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
+end)
+
+local gunTpBtn = Instance.new("TextButton")
+gunTpBtn.Size = UDim2.new(1, -24, 0, 34)
+gunTpBtn.Position = UDim2.new(0, 12, 0, 344)
+gunTpBtn.BackgroundColor3 = Color3.fromRGB(52, 98, 175)
+gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+gunTpBtn.Font = Enum.Font.GothamBold
+gunTpBtn.TextSize = 12
+gunTpBtn.Text = "ТП к выпавшему оружию"
+gunTpBtn.ZIndex = 32
+gunTpBtn.Parent = mainFrame
+roundCorner(gunTpBtn, 9)
+
+gunTpBtn.MouseButton1Click:Connect(function()
+	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local gunPart = findDroppedGunPart()
+	if root and gunPart then
+		root.CFrame = gunPart.CFrame + Vector3.new(0, 2.5, 0)
+		statusLbl.Text = "Статус: телепорт к оружию"
+	else
+		statusLbl.Text = "Статус: оружие на карте не найдено"
 	end
 end)
 
@@ -888,6 +930,15 @@ end)
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
+
+	if CFG.AntiAfkEnabled and (now - state.lastAntiAfkClock) >= CFG.AntiAfkInterval then
+		state.lastAntiAfkClock = now
+		pcall(function()
+			local cam = Workspace.CurrentCamera
+			local center = cam and Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5) or Vector2.new(400, 400)
+			VirtualInputManager:SendMouseMoveEvent(center.X, center.Y, game)
+		end)
+	end
 
 	if CFG.CheaterScanEnabled and (now - state.lastCheatClock) >= CFG.ScanRefresh then
 		state.lastCheatClock = now
