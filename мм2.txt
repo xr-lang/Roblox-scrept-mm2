@@ -94,6 +94,11 @@ local state = {
 	shakeUntil = 0,
 	flashUntil = 0,
 
+	spectateMode = "off" :: "off" | "murderer" | "sheriff" | "all",
+	spectateTarget = nil :: Player?,
+	spectateIndex = 0,
+	lastGunAlertMsgAt = 0,
+
 	freeCamPos = Vector3.zero,
 	freeCamYaw = 0,
 	freeCamPitch = 0,
@@ -509,7 +514,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 656)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 706)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -735,6 +740,60 @@ local function refreshEsp()
 	if not ok then warn("[MM2 ESP]", err) end
 end
 
+local togglePainters = {} :: { () -> () }
+local spectateBtn: TextButton? = nil
+
+local function paintSpectateBtn()
+	if not spectateBtn then return end
+	if state.spectateMode == "off" then
+		spectateBtn.Text = "Слежка за игроком • ВЫКЛ"
+		spectateBtn.BackgroundColor3 = Color3.fromRGB(58, 72, 104)
+	elseif state.spectateMode == "murderer" then
+		spectateBtn.Text = "Слежка: Убийца"
+		spectateBtn.BackgroundColor3 = Color3.fromRGB(185, 52, 64)
+	elseif state.spectateMode == "sheriff" then
+		spectateBtn.Text = "Слежка: Шериф"
+		spectateBtn.BackgroundColor3 = Color3.fromRGB(48, 118, 225)
+	else
+		local name = state.spectateTarget and state.spectateTarget.Name or "?"
+		spectateBtn.Text = "Слежка: " .. name
+		spectateBtn.BackgroundColor3 = Color3.fromRGB(24, 154, 98)
+	end
+end
+
+local function applyCameraToPlayer(plr: Player?)
+	local cam = Workspace.CurrentCamera
+	if not cam then return end
+	local targetChar = plr and plr.Character or localPlayer.Character
+	local hum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+	local root = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+	cam.CameraType = Enum.CameraType.Custom
+	if hum then
+		cam.CameraSubject = hum
+	elseif root then
+		cam.CameraSubject = root
+	end
+end
+
+local function getSpectatePool(mode: string): { Player }
+	local pool = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= localPlayer then
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if char and hum and hum.Health > 0 then
+				local role = detectPlayerRole(plr)
+				if mode == "all"
+					or (mode == "murderer" and role == "Murderer")
+					or (mode == "sheriff" and role == "Sheriff") then
+					table.insert(pool, plr)
+				end
+			end
+		end
+	end
+	return pool
+end
+
 local function setFreeCam(enabled: boolean)
 	local cam = Workspace.CurrentCamera
 	local char = localPlayer.Character
@@ -747,6 +806,11 @@ local function setFreeCam(enabled: boolean)
 	state.freeCamRightMouse = false
 
 	if enabled then
+		if state.spectateMode ~= "off" then
+			state.spectateMode = "off"
+			state.spectateTarget = nil
+			paintSpectateBtn()
+		end
 		if cam then
 			state.freeCamSavedCamType = cam.CameraType
 			cam.CameraType = Enum.CameraType.Scriptable
@@ -791,6 +855,50 @@ local function setFreeCam(enabled: boolean)
 		end
 		state.freeCamSavedCamType = nil
 		statusLbl.Text = "Free Cam выключен"
+	end
+end
+
+local function cycleSpectate(forceNext: boolean?)
+	if CFG.FreeCamEnabled then
+		setFreeCam(false)
+		for _, fn in ipairs(togglePainters) do fn() end
+	end
+
+	local order = { "off", "murderer", "sheriff", "all" }
+	if state.spectateMode == "all" and forceNext then
+		local allPool = getSpectatePool("all")
+		if #allPool > 1 then
+			state.spectateIndex = (state.spectateIndex % #allPool) + 1
+			state.spectateTarget = allPool[state.spectateIndex]
+			applyCameraToPlayer(state.spectateTarget)
+			paintSpectateBtn()
+			statusLbl.Text = "Слежка (все): " .. state.spectateTarget.Name
+			return
+		end
+	end
+
+	local idx = table.find(order, state.spectateMode) or 1
+	for step = 1, #order do
+		local nextMode = order[((idx - 1 + step) % #order) + 1]
+		if nextMode == "off" then
+			state.spectateMode = "off"
+			state.spectateTarget = nil
+			applyCameraToPlayer(nil)
+			paintSpectateBtn()
+			statusLbl.Text = "Слежка выключена"
+			return
+		end
+		local pool = getSpectatePool(nextMode)
+		if #pool > 0 then
+			state.spectateMode = nextMode
+			state.spectateIndex = (state.spectateIndex % #pool) + 1
+			state.spectateTarget = pool[state.spectateIndex]
+			applyCameraToPlayer(state.spectateTarget)
+			paintSpectateBtn()
+			local label = (nextMode == "murderer" and "Убийца") or (nextMode == "sheriff" and "Шериф") or "Все"
+			statusLbl.Text = string.format("Слежка (%s): %s", label, state.spectateTarget.Name)
+			return
+		end
 	end
 end
 
@@ -1007,8 +1115,6 @@ local function applyLowGraphMode(enabled: boolean)
 end
 
 -- Тумблеры с мгновенным откликом UI
-local togglePainters = {} :: { () -> () }
-
 local function makeToggle(parent: GuiObject, y: number, text: string, getter: () -> boolean, onChange: (boolean) -> ())
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.new(1, -4, 0, 42)
@@ -1144,6 +1250,22 @@ fireBtn.Text = "Выстрел / Бросок в цель"
 fireBtn.ZIndex = 32
 fireBtn.Parent = mainPage
 roundCorner(fireBtn, 11)
+
+spectateBtn = Instance.new("TextButton")
+spectateBtn.Size = UDim2.new(1, -4, 0, 42)
+spectateBtn.Position = UDim2.new(0, 0, 0, 650)
+spectateBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+spectateBtn.Font = Enum.Font.GothamBold
+spectateBtn.TextSize = 13
+spectateBtn.ZIndex = 32
+spectateBtn.Parent = mainPage
+roundCorner(spectateBtn, 11)
+paintSpectateBtn()
+
+spectateBtn.MouseButton1Click:Connect(function()
+	if not state.unlocked then return end
+	cycleSpectate(false)
+end)
 
 -- Мобильные кнопки Free Cam
 fcFwdBtn.MouseButton1Down:Connect(function() state.freeCamMobileMove = 1 end)
@@ -1658,6 +1780,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 		return
 	end
 
+	if state.spectateMode ~= "off" then
+		local t = state.spectateTarget
+		local humT = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+		if not t or not t.Parent or not humT or humT.Health <= 0 then
+			cycleSpectate(true)
+		else
+			applyCameraToPlayer(t)
+		end
+	end
+
 	if now < state.shakeUntil then
 		local off = Vector3.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
 		cam.CFrame = cam.CFrame * CFrame.new(off)
@@ -1694,7 +1826,8 @@ RunService.Heartbeat:Connect(function(dt: number)
 
 	if state.elevated and CFG.AutoGunAlertEnabled and (now - state.lastGunAlertClock) >= 1.5 then
 		state.lastGunAlertClock = now
-		if findDroppedGunPart() then
+		if findDroppedGunPart() and (now - state.lastGunAlertMsgAt) >= 6 then
+			state.lastGunAlertMsgAt = now
 			statusLbl.Text = "Радар: револьвер упал на карту!"
 		end
 	end
@@ -1828,6 +1961,9 @@ Players.PlayerRemoving:Connect(function(plr)
 	state.flagged[plr] = nil
 	state.ignoredPlayers[plr] = nil
 	if state.selectedSuspect == plr then state.selectedSuspect = nil end
+	if state.spectateTarget == plr and state.spectateMode ~= "off" then
+		cycleSpectate(true)
+	end
 	if CFG.CheaterScanEnabled then renderCheatList() end
 end)
 
@@ -1835,11 +1971,17 @@ localPlayer.CharacterAdded:Connect(function(char)
 	if CFG.FreeCamEnabled then
 		CFG.FreeCamEnabled = false
 		freeCamPad.Visible = false
+		state.freeCamRightMouse = false
+		state.freeCamMobileMove = 0
+		state.freeCamPos = Vector3.zero
 		state.freeCamSavedCamType = nil
 		state.freeCamSavedWalkSpeed = nil
 		state.freeCamSavedJumpPower = nil
 		state.freeCamSavedAutoRotate = nil
 		for _, fn in ipairs(togglePainters) do fn() end
+	end
+	if state.spectateMode ~= "off" then
+		applyCameraToPlayer(state.spectateTarget)
 	end
 	state.currentCoin = nil
 	state.spawnAnchor = nil
