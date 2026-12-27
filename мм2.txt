@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + HARD MODE + KNIFE REACH + PC ANTI-FREEZE     --
+--  MM2 | MOBILE SUITE + DARK HUD UI + PC ANTI-FREEZE                --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -42,6 +42,23 @@ if guiParent:FindFirstChild(GUI_NAME) then
 end
 
 local MASTER_KEY = "18958503"
+
+-- Палитра стиля MM2 Dark HUD UI (#0E1119, #189A62, #F5C442, #3A76F5)
+local THEME = {
+	bg = Color3.fromRGB(14, 17, 25),
+	bgTop = Color3.fromRGB(22, 26, 38),
+	bgBottom = Color3.fromRGB(11, 14, 22),
+	card = Color3.fromRGB(24, 29, 43),
+	cardAlt = Color3.fromRGB(31, 37, 54),
+	border = Color3.fromRGB(58, 118, 245),
+	emerald = Color3.fromRGB(24, 154, 98),
+	emeraldGlow = Color3.fromRGB(94, 232, 166),
+	gold = Color3.fromRGB(245, 196, 66),
+	blue = Color3.fromRGB(58, 118, 245),
+	danger = Color3.fromRGB(214, 58, 72),
+	text = Color3.fromRGB(242, 246, 255),
+	muted = Color3.fromRGB(158, 172, 198),
+}
 
 local CFG = {
 	AutoFarm = false,
@@ -161,8 +178,8 @@ local state = {
 
 local ROLE_COLORS = {
 	Murderer = Color3.fromRGB(235, 55, 65),
-	Sheriff = Color3.fromRGB(55, 135, 255),
-	Innocent = Color3.fromRGB(55, 215, 115),
+	Sheriff = THEME.blue,
+	Innocent = THEME.emerald,
 }
 
 local ROLE_LABELS_RU = {
@@ -254,20 +271,20 @@ freeCamPad.Name = "FreeCamPad"
 freeCamPad.AnchorPoint = Vector2.new(0.5, 1)
 freeCamPad.Position = UDim2.new(0.5, 0, 1, -16)
 freeCamPad.Size = UDim2.fromOffset(338, 86)
-freeCamPad.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
-freeCamPad.BackgroundTransparency = 0.16
+freeCamPad.BackgroundColor3 = THEME.bg
+freeCamPad.BackgroundTransparency = 0.14
 freeCamPad.Visible = false
 freeCamPad.ZIndex = 45
 freeCamPad.Parent = screenGui
 roundCorner(freeCamPad, 12)
-addStroke(freeCamPad, Color3.fromRGB(98, 175, 255), 1.3, 0.25)
+addStroke(freeCamPad, THEME.blue, 1.3, 0.22)
 
 local function makeFcBtn(x: number, y: number, w: number, text: string, col: Color3)
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.fromOffset(w, 34)
 	b.Position = UDim2.fromOffset(x, y)
 	b.BackgroundColor3 = col
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.TextColor3 = THEME.text
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 12
 	b.Text = text
@@ -277,32 +294,32 @@ local function makeFcBtn(x: number, y: number, w: number, text: string, col: Col
 	return b
 end
 
-local fcFwdBtn = makeFcBtn(6, 6, 106, "Вперёд", Color3.fromRGB(42, 92, 195))
-local fcBackBtn = makeFcBtn(118, 6, 106, "Назад", Color3.fromRGB(42, 92, 195))
-local fcExitBtn = makeFcBtn(230, 6, 102, "Выход", Color3.fromRGB(196, 54, 62))
-local fcUpBtn = makeFcBtn(6, 46, 106, "Вверх ↑", Color3.fromRGB(36, 128, 165))
-local fcDownBtn = makeFcBtn(118, 46, 106, "Вниз ↓", Color3.fromRGB(36, 128, 165))
-local fcBoostBtn = makeFcBtn(230, 46, 102, "Буст x2", Color3.fromRGB(68, 76, 98))
+local fcFwdBtn = makeFcBtn(6, 6, 106, "Вперёд", THEME.blue)
+local fcBackBtn = makeFcBtn(118, 6, 106, "Назад", THEME.blue)
+local fcExitBtn = makeFcBtn(230, 6, 102, "Выход", THEME.danger)
+local fcUpBtn = makeFcBtn(6, 46, 106, "Вверх ↑", THEME.emerald)
+local fcDownBtn = makeFcBtn(118, 46, 106, "Вниз ↓", THEME.emerald)
+local fcBoostBtn = makeFcBtn(230, 46, 102, "Буст x2", THEME.cardAlt)
 
--- Панель слежки за игроками как в MM2
+-- Панель слежки за игроками
 local spectatePad = Instance.new("Frame")
 spectatePad.Name = "SpectatePad"
 spectatePad.AnchorPoint = Vector2.new(0.5, 1)
 spectatePad.Position = UDim2.new(0.5, 0, 1, -18)
 spectatePad.Size = UDim2.fromOffset(330, 46)
-spectatePad.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
-spectatePad.BackgroundTransparency = 0.14
+spectatePad.BackgroundColor3 = THEME.bg
+spectatePad.BackgroundTransparency = 0.12
 spectatePad.Visible = false
 spectatePad.ZIndex = 45
 spectatePad.Parent = screenGui
 roundCorner(spectatePad, 12)
-addStroke(spectatePad, Color3.fromRGB(245, 196, 66), 1.3, 0.25)
+addStroke(spectatePad, THEME.gold, 1.3, 0.22)
 
 local specPrevBtn = Instance.new("TextButton")
 specPrevBtn.Size = UDim2.fromOffset(40, 34)
 specPrevBtn.Position = UDim2.fromOffset(6, 6)
-specPrevBtn.BackgroundColor3 = Color3.fromRGB(44, 52, 74)
-specPrevBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+specPrevBtn.BackgroundColor3 = THEME.cardAlt
+specPrevBtn.TextColor3 = THEME.text
 specPrevBtn.Font = Enum.Font.GothamBold
 specPrevBtn.TextSize = 16
 specPrevBtn.Text = "<"
@@ -314,7 +331,7 @@ local specInfoLbl = Instance.new("TextLabel")
 specInfoLbl.Size = UDim2.new(1, -172, 1, -8)
 specInfoLbl.Position = UDim2.fromOffset(52, 4)
 specInfoLbl.BackgroundTransparency = 1
-specInfoLbl.TextColor3 = Color3.fromRGB(255, 240, 195)
+specInfoLbl.TextColor3 = THEME.gold
 specInfoLbl.Font = Enum.Font.GothamBold
 specInfoLbl.TextSize = 12
 specInfoLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -325,8 +342,8 @@ specInfoLbl.Parent = spectatePad
 local specNextBtn = Instance.new("TextButton")
 specNextBtn.Size = UDim2.fromOffset(40, 34)
 specNextBtn.Position = UDim2.new(1, -118, 0, 6)
-specNextBtn.BackgroundColor3 = Color3.fromRGB(44, 52, 74)
-specNextBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+specNextBtn.BackgroundColor3 = THEME.cardAlt
+specNextBtn.TextColor3 = THEME.text
 specNextBtn.Font = Enum.Font.GothamBold
 specNextBtn.TextSize = 16
 specNextBtn.Text = ">"
@@ -337,8 +354,8 @@ roundCorner(specNextBtn, 8)
 local specExitBtn = Instance.new("TextButton")
 specExitBtn.Size = UDim2.fromOffset(68, 34)
 specExitBtn.Position = UDim2.new(1, -74, 0, 6)
-specExitBtn.BackgroundColor3 = Color3.fromRGB(196, 54, 62)
-specExitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+specExitBtn.BackgroundColor3 = THEME.danger
+specExitBtn.TextColor3 = THEME.text
 specExitBtn.Font = Enum.Font.GothamBold
 specExitBtn.TextSize = 12
 specExitBtn.Text = "Выход"
@@ -349,7 +366,7 @@ roundCorner(specExitBtn, 8)
 -- Локальная вспышка
 local flashOverlay = Instance.new("Frame")
 flashOverlay.Size = UDim2.fromScale(1, 1)
-flashOverlay.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+flashOverlay.BackgroundColor3 = THEME.danger
 flashOverlay.BackgroundTransparency = 1
 flashOverlay.BorderSizePixel = 0
 flashOverlay.ZIndex = 50
@@ -366,26 +383,26 @@ fovCircle.Visible = false
 fovCircle.ZIndex = 10
 fovCircle.Parent = screenGui
 roundCorner(fovCircle, 999)
-local fovStroke = addStroke(fovCircle, Color3.fromRGB(255, 225, 110), 1.8, 0.15)
+local fovStroke = addStroke(fovCircle, THEME.gold, 1.8, 0.15)
 
 -- Floating Open Button
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenBtn"
-openBtn.Size = UDim2.new(0, 128, 0, 44)
+openBtn.Size = UDim2.new(0, 134, 0, 44)
 openBtn.Position = UDim2.new(0, 12, 0.22, 0)
-openBtn.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
-openBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
+openBtn.BackgroundColor3 = THEME.bgTop
+openBtn.TextColor3 = THEME.text
 openBtn.Font = Enum.Font.GothamBold
 openBtn.TextSize = 14
-openBtn.Text = "MM2 Menu"
+openBtn.Text = "MM2 HUD"
 openBtn.Visible = false
 openBtn.ZIndex = 35
 openBtn.Parent = screenGui
 roundCorner(openBtn, 14)
-addStroke(openBtn, Color3.fromRGB(245, 196, 66), 1.5, 0.15)
+addStroke(openBtn, THEME.gold, 1.5, 0.15)
 
 --====================================================================--
---  1. АДАПТИВНОЕ ОКНО МЕНЮ (СРАЗУ ОТКРЫТО)                          --
+--  1. АДАПТИВНОЕ ОКНО МЕНЮ (MM2 DARK HUD UI)                        --
 --====================================================================--
 local COMPACT_POS = UDim2.new(0.03, 0, 0.10, 0)
 local COMPACT_SIZE = UDim2.new(0.94, 0, 0.80, 0)
@@ -396,15 +413,15 @@ local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Position = COMPACT_POS
 mainFrame.Size = COMPACT_SIZE
-mainFrame.BackgroundColor3 = Color3.fromRGB(14, 17, 25)
+mainFrame.BackgroundColor3 = THEME.bg
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Visible = true
 mainFrame.ZIndex = 30
 mainFrame.Parent = screenGui
 roundCorner(mainFrame, 16)
-addStroke(mainFrame, Color3.fromRGB(92, 118, 220), 1.5, 0.2)
-addGradient(mainFrame, Color3.fromRGB(20, 24, 36), Color3.fromRGB(12, 14, 21), 150)
+addStroke(mainFrame, THEME.border, 1.4, 0.28)
+addGradient(mainFrame, THEME.bgTop, THEME.bgBottom, 155)
 
 local mainSizeLimit = Instance.new("UISizeConstraint")
 mainSizeLimit.MinSize = Vector2.new(280, 320)
@@ -413,19 +430,28 @@ mainSizeLimit.Parent = mainFrame
 
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 44)
-header.BackgroundColor3 = Color3.fromRGB(23, 27, 41)
+header.BackgroundColor3 = THEME.bgTop
 header.BorderSizePixel = 0
 header.ZIndex = 31
 header.Parent = mainFrame
 roundCorner(header, 16)
 makeDraggable(header, mainFrame, function() return not state.maximized end)
 
+local accentBar = Instance.new("Frame")
+accentBar.Size = UDim2.new(0, 4, 0, 22)
+accentBar.Position = UDim2.new(0, 10, 0.5, -11)
+accentBar.BackgroundColor3 = THEME.emerald
+accentBar.BorderSizePixel = 0
+accentBar.ZIndex = 32
+accentBar.Parent = header
+roundCorner(accentBar, 2)
+
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -146, 1, 0)
-titleLbl.Position = UDim2.new(0, 12, 0, 0)
+titleLbl.Size = UDim2.new(1, -158, 1, 0)
+titleLbl.Position = UDim2.new(0, 22, 0, 0)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = IS_DESKTOP and "MM2 Mobile • PC" or "MM2 Mobile"
-titleLbl.TextColor3 = Color3.fromRGB(255, 224, 115)
+titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • PC" or "MM2 Dark HUD"
+titleLbl.TextColor3 = THEME.gold
 titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextSize = 14
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -435,8 +461,8 @@ titleLbl.Parent = header
 local expandBtn = Instance.new("TextButton")
 expandBtn.Size = UDim2.new(0, 36, 0, 30)
 expandBtn.Position = UDim2.new(1, -124, 0, 7)
-expandBtn.BackgroundColor3 = Color3.fromRGB(48, 58, 86)
-expandBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+expandBtn.BackgroundColor3 = THEME.cardAlt
+expandBtn.TextColor3 = THEME.text
 expandBtn.Font = Enum.Font.GothamBold
 expandBtn.TextSize = 14
 expandBtn.Text = "⛶"
@@ -447,8 +473,8 @@ roundCorner(expandBtn, 8)
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 74, 0, 30)
 closeBtn.Position = UDim2.new(1, -82, 0, 7)
-closeBtn.BackgroundColor3 = Color3.fromRGB(196, 54, 62)
-closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.BackgroundColor3 = THEME.danger
+closeBtn.TextColor3 = THEME.text
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 12
 closeBtn.Text = "Скрыть"
@@ -460,17 +486,18 @@ roundCorner(closeBtn, 8)
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -16, 0, 34)
 tabBar.Position = UDim2.new(0, 8, 0, 50)
-tabBar.BackgroundColor3 = Color3.fromRGB(21, 25, 37)
+tabBar.BackgroundColor3 = THEME.card
 tabBar.BorderSizePixel = 0
 tabBar.ZIndex = 31
 tabBar.Parent = mainFrame
 roundCorner(tabBar, 10)
+addStroke(tabBar, THEME.border, 1, 0.65)
 
 local mainTabBtn = Instance.new("TextButton")
 mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
 mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
-mainTabBtn.BackgroundColor3 = Color3.fromRGB(58, 118, 245)
-mainTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mainTabBtn.BackgroundColor3 = THEME.blue
+mainTabBtn.TextColor3 = THEME.text
 mainTabBtn.Font = Enum.Font.GothamBold
 mainTabBtn.TextSize = 12
 mainTabBtn.Text = "Главная"
@@ -481,8 +508,8 @@ roundCorner(mainTabBtn, 8)
 local extraTabBtn = Instance.new("TextButton")
 extraTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
 extraTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
-extraTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
-extraTabBtn.TextColor3 = Color3.fromRGB(255, 185, 95)
+extraTabBtn.BackgroundColor3 = THEME.cardAlt
+extraTabBtn.TextColor3 = THEME.gold
 extraTabBtn.Font = Enum.Font.GothamBold
 extraTabBtn.TextSize = 12
 extraTabBtn.Text = "Доп. 🔒"
@@ -497,6 +524,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
+mainPage.ScrollBarImageColor3 = THEME.blue
 mainPage.CanvasSize = UDim2.new(0, 0, 0, 906)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
@@ -508,6 +536,7 @@ extraPage.Position = UDim2.new(0, 8, 0, 90)
 extraPage.BackgroundTransparency = 1
 extraPage.BorderSizePixel = 0
 extraPage.ScrollBarThickness = 5
+extraPage.ScrollBarImageColor3 = THEME.gold
 extraPage.CanvasSize = UDim2.new(0, 0, 0, 490)
 extraPage.Visible = false
 extraPage.ZIndex = 31
@@ -517,18 +546,19 @@ extraPage.Parent = mainFrame
 local statsCard = Instance.new("Frame")
 statsCard.Size = UDim2.new(1, -16, 0, 74)
 statsCard.Position = UDim2.new(0, 8, 1, -82)
-statsCard.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
+statsCard.BackgroundColor3 = THEME.card
 statsCard.BorderSizePixel = 0
 statsCard.ZIndex = 31
 statsCard.Parent = mainFrame
 roundCorner(statsCard, 11)
+addStroke(statsCard, THEME.emerald, 1, 0.55)
 
 local counterLbl = Instance.new("TextLabel")
 counterLbl.Size = UDim2.new(1, -14, 0, 20)
 counterLbl.Position = UDim2.new(0, 7, 0, 4)
 counterLbl.BackgroundTransparency = 1
 counterLbl.Text = "Собрано за сессию: 0"
-counterLbl.TextColor3 = Color3.fromRGB(240, 246, 255)
+counterLbl.TextColor3 = THEME.emeraldGlow
 counterLbl.Font = Enum.Font.GothamBold
 counterLbl.TextSize = 12
 counterLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -540,7 +570,7 @@ targetLbl.Size = UDim2.new(1, -14, 0, 18)
 targetLbl.Position = UDim2.new(0, 7, 0, 25)
 targetLbl.BackgroundTransparency = 1
 targetLbl.Text = "Цель FOV: нет"
-targetLbl.TextColor3 = Color3.fromRGB(255, 205, 120)
+targetLbl.TextColor3 = THEME.gold
 targetLbl.Font = Enum.Font.GothamSemibold
 targetLbl.TextSize = 11
 targetLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -552,7 +582,7 @@ statusLbl.Size = UDim2.new(1, -14, 0, 24)
 statusLbl.Position = UDim2.new(0, 7, 0, 45)
 statusLbl.BackgroundTransparency = 1
 statusLbl.Text = IS_DESKTOP and "Статус: готово (PC anti-freeze)" or "Статус: готово"
-statusLbl.TextColor3 = Color3.fromRGB(170, 182, 205)
+statusLbl.TextColor3 = THEME.muted
 statusLbl.Font = Enum.Font.Gotham
 statusLbl.TextSize = 11
 statusLbl.TextWrapped = true
@@ -561,25 +591,25 @@ statusLbl.ZIndex = 32
 statusLbl.Parent = statsCard
 
 --====================================================================--
---  2. МАЛЕНЬКОЕ ОКНО КОДА ДЛЯ АДМИН-ПАНЕЛИ («ДОП.»)                 --
+--  2. ОКНО КОДА ДЛЯ АДМИН-ПАНЕЛИ («ДОП.»)                            --
 --====================================================================--
 local adminKeyFrame = Instance.new("Frame")
 adminKeyFrame.Name = "AdminKeyPopup"
 adminKeyFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 adminKeyFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 adminKeyFrame.Size = UDim2.fromOffset(276, 152)
-adminKeyFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+adminKeyFrame.BackgroundColor3 = THEME.bg
 adminKeyFrame.BorderSizePixel = 0
 adminKeyFrame.Active = true
 adminKeyFrame.Visible = false
 adminKeyFrame.ZIndex = 65
 adminKeyFrame.Parent = screenGui
 roundCorner(adminKeyFrame, 14)
-local adminKeyStroke = addStroke(adminKeyFrame, Color3.fromRGB(220, 128, 38), 1.5, 0.15)
+local adminKeyStroke = addStroke(adminKeyFrame, THEME.gold, 1.5, 0.15)
 
 local adminKeyHdr = Instance.new("Frame")
 adminKeyHdr.Size = UDim2.new(1, 0, 0, 34)
-adminKeyHdr.BackgroundColor3 = Color3.fromRGB(26, 30, 44)
+adminKeyHdr.BackgroundColor3 = THEME.bgTop
 adminKeyHdr.ZIndex = 66
 adminKeyHdr.Parent = adminKeyFrame
 roundCorner(adminKeyHdr, 14)
@@ -590,7 +620,7 @@ adminKeyTitle.Size = UDim2.new(1, -44, 1, 0)
 adminKeyTitle.Position = UDim2.fromOffset(10, 0)
 adminKeyTitle.BackgroundTransparency = 1
 adminKeyTitle.Text = "Код админ-панели"
-adminKeyTitle.TextColor3 = Color3.fromRGB(255, 206, 112)
+adminKeyTitle.TextColor3 = THEME.gold
 adminKeyTitle.Font = Enum.Font.GothamBold
 adminKeyTitle.TextSize = 13
 adminKeyTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -600,8 +630,8 @@ adminKeyTitle.Parent = adminKeyHdr
 local adminKeyClose = Instance.new("TextButton")
 adminKeyClose.Size = UDim2.fromOffset(28, 24)
 adminKeyClose.Position = UDim2.new(1, -34, 0, 5)
-adminKeyClose.BackgroundColor3 = Color3.fromRGB(196, 54, 62)
-adminKeyClose.TextColor3 = Color3.fromRGB(255, 255, 255)
+adminKeyClose.BackgroundColor3 = THEME.danger
+adminKeyClose.TextColor3 = THEME.text
 adminKeyClose.Font = Enum.Font.GothamBold
 adminKeyClose.TextSize = 12
 adminKeyClose.Text = "✕"
@@ -612,10 +642,10 @@ roundCorner(adminKeyClose, 6)
 local adminKeyInput = Instance.new("TextBox")
 adminKeyInput.Size = UDim2.new(1, -20, 0, 36)
 adminKeyInput.Position = UDim2.fromOffset(10, 44)
-adminKeyInput.BackgroundColor3 = Color3.fromRGB(28, 33, 48)
-adminKeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+adminKeyInput.BackgroundColor3 = THEME.card
+adminKeyInput.TextColor3 = THEME.text
 adminKeyInput.PlaceholderText = "Введите код..."
-adminKeyInput.PlaceholderColor3 = Color3.fromRGB(135, 148, 178)
+adminKeyInput.PlaceholderColor3 = THEME.muted
 adminKeyInput.Text = ""
 adminKeyInput.ClearTextOnFocus = false
 adminKeyInput.Font = Enum.Font.GothamBold
@@ -627,8 +657,8 @@ roundCorner(adminKeyInput, 9)
 local adminKeyBtn = Instance.new("TextButton")
 adminKeyBtn.Size = UDim2.new(1, -20, 0, 34)
 adminKeyBtn.Position = UDim2.fromOffset(10, 86)
-adminKeyBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
-adminKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+adminKeyBtn.BackgroundColor3 = THEME.emerald
+adminKeyBtn.TextColor3 = THEME.text
 adminKeyBtn.Font = Enum.Font.GothamBold
 adminKeyBtn.TextSize = 13
 adminKeyBtn.Text = "Открыть Доп."
@@ -641,7 +671,7 @@ adminKeyStatus.Size = UDim2.new(1, -20, 0, 20)
 adminKeyStatus.Position = UDim2.fromOffset(10, 125)
 adminKeyStatus.BackgroundTransparency = 1
 adminKeyStatus.Text = "Введите код доступа"
-adminKeyStatus.TextColor3 = Color3.fromRGB(170, 182, 205)
+adminKeyStatus.TextColor3 = THEME.muted
 adminKeyStatus.Font = Enum.Font.Gotham
 adminKeyStatus.TextSize = 11
 adminKeyStatus.ZIndex = 67
@@ -654,14 +684,14 @@ local tpFrame = Instance.new("Frame")
 tpFrame.Name = "PlayerTpFrame"
 tpFrame.Position = UDim2.new(0.08, 0, 0.20, 0)
 tpFrame.Size = UDim2.new(0.84, 0, 0.56, 0)
-tpFrame.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
+tpFrame.BackgroundColor3 = THEME.bg
 tpFrame.BorderSizePixel = 0
 tpFrame.Active = true
 tpFrame.Visible = false
 tpFrame.ZIndex = 44
 tpFrame.Parent = screenGui
 roundCorner(tpFrame, 16)
-addStroke(tpFrame, Color3.fromRGB(98, 175, 255), 1.4, 0.2)
+addStroke(tpFrame, THEME.blue, 1.4, 0.2)
 
 local tpSizeLimit = Instance.new("UISizeConstraint")
 tpSizeLimit.MinSize = Vector2.new(250, 220)
@@ -670,7 +700,7 @@ tpSizeLimit.Parent = tpFrame
 
 local tpHeader = Instance.new("Frame")
 tpHeader.Size = UDim2.new(1, 0, 0, 42)
-tpHeader.BackgroundColor3 = Color3.fromRGB(24, 30, 46)
+tpHeader.BackgroundColor3 = THEME.bgTop
 tpHeader.BorderSizePixel = 0
 tpHeader.ZIndex = 45
 tpHeader.Parent = tpFrame
@@ -682,7 +712,7 @@ tpTitle.Size = UDim2.new(1, -138, 1, 0)
 tpTitle.Position = UDim2.new(0, 12, 0, 0)
 tpTitle.BackgroundTransparency = 1
 tpTitle.Text = "ТП к игроку"
-tpTitle.TextColor3 = Color3.fromRGB(185, 222, 255)
+tpTitle.TextColor3 = THEME.text
 tpTitle.Font = Enum.Font.GothamBold
 tpTitle.TextSize = 13
 tpTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -692,8 +722,8 @@ tpTitle.Parent = tpHeader
 local tpRefreshBtn = Instance.new("TextButton")
 tpRefreshBtn.Size = UDim2.new(0, 74, 0, 26)
 tpRefreshBtn.Position = UDim2.new(1, -124, 0, 8)
-tpRefreshBtn.BackgroundColor3 = Color3.fromRGB(48, 66, 102)
-tpRefreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpRefreshBtn.BackgroundColor3 = THEME.cardAlt
+tpRefreshBtn.TextColor3 = THEME.text
 tpRefreshBtn.Font = Enum.Font.GothamBold
 tpRefreshBtn.TextSize = 11
 tpRefreshBtn.Text = "Обновить"
@@ -704,8 +734,8 @@ roundCorner(tpRefreshBtn, 8)
 local tpCloseBtn = Instance.new("TextButton")
 tpCloseBtn.Size = UDim2.new(0, 34, 0, 26)
 tpCloseBtn.Position = UDim2.new(1, -44, 0, 8)
-tpCloseBtn.BackgroundColor3 = Color3.fromRGB(196, 54, 62)
-tpCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpCloseBtn.BackgroundColor3 = THEME.danger
+tpCloseBtn.TextColor3 = THEME.text
 tpCloseBtn.Font = Enum.Font.GothamBold
 tpCloseBtn.TextSize = 12
 tpCloseBtn.Text = "✕"
@@ -716,7 +746,7 @@ roundCorner(tpCloseBtn, 8)
 local tpList = Instance.new("ScrollingFrame")
 tpList.Size = UDim2.new(1, -16, 1, -56)
 tpList.Position = UDim2.new(0, 8, 0, 48)
-tpList.BackgroundColor3 = Color3.fromRGB(21, 24, 34)
+tpList.BackgroundColor3 = THEME.card
 tpList.BorderSizePixel = 0
 tpList.ScrollBarThickness = 5
 tpList.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -744,14 +774,14 @@ local cheatFrame = Instance.new("Frame")
 cheatFrame.Name = "CheaterScanFrame"
 cheatFrame.Position = UDim2.new(0.05, 0, 0.16, 0)
 cheatFrame.Size = UDim2.new(0.90, 0, 0.62, 0)
-cheatFrame.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
+cheatFrame.BackgroundColor3 = THEME.bg
 cheatFrame.BorderSizePixel = 0
 cheatFrame.Active = true
 cheatFrame.Visible = false
 cheatFrame.ZIndex = 40
 cheatFrame.Parent = screenGui
 roundCorner(cheatFrame, 16)
-addStroke(cheatFrame, Color3.fromRGB(235, 95, 75), 1.4, 0.2)
+addStroke(cheatFrame, THEME.danger, 1.4, 0.2)
 
 local cheatSizeLimit = Instance.new("UISizeConstraint")
 cheatSizeLimit.MinSize = Vector2.new(260, 240)
@@ -760,7 +790,7 @@ cheatSizeLimit.Parent = cheatFrame
 
 local cheatHeader = Instance.new("Frame")
 cheatHeader.Size = UDim2.new(1, 0, 0, 42)
-cheatHeader.BackgroundColor3 = Color3.fromRGB(34, 22, 26)
+cheatHeader.BackgroundColor3 = THEME.bgTop
 cheatHeader.BorderSizePixel = 0
 cheatHeader.ZIndex = 41
 cheatHeader.Parent = cheatFrame
@@ -772,7 +802,7 @@ cheatTitle.Size = UDim2.new(1, -96, 1, 0)
 cheatTitle.Position = UDim2.new(0, 12, 0, 0)
 cheatTitle.BackgroundTransparency = 1
 cheatTitle.Text = "Поиск читеров"
-cheatTitle.TextColor3 = Color3.fromRGB(255, 172, 152)
+cheatTitle.TextColor3 = THEME.gold
 cheatTitle.Font = Enum.Font.GothamBold
 cheatTitle.TextSize = 13
 cheatTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -782,8 +812,8 @@ cheatTitle.Parent = cheatHeader
 local clearLogBtn = Instance.new("TextButton")
 clearLogBtn.Size = UDim2.new(0, 78, 0, 26)
 clearLogBtn.Position = UDim2.new(1, -88, 0, 8)
-clearLogBtn.BackgroundColor3 = Color3.fromRGB(68, 44, 48)
-clearLogBtn.TextColor3 = Color3.fromRGB(255, 225, 225)
+clearLogBtn.BackgroundColor3 = THEME.cardAlt
+clearLogBtn.TextColor3 = THEME.text
 clearLogBtn.Font = Enum.Font.GothamBold
 clearLogBtn.TextSize = 11
 clearLogBtn.Text = "Очистить"
@@ -794,7 +824,7 @@ roundCorner(clearLogBtn, 8)
 local cheatList = Instance.new("ScrollingFrame")
 cheatList.Size = UDim2.new(1, -16, 1, -84)
 cheatList.Position = UDim2.new(0, 8, 0, 48)
-cheatList.BackgroundColor3 = Color3.fromRGB(21, 24, 34)
+cheatList.BackgroundColor3 = THEME.card
 cheatList.BorderSizePixel = 0
 cheatList.ScrollBarThickness = 5
 cheatList.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -820,7 +850,7 @@ cheatNote.Size = UDim2.new(1, -16, 0, 28)
 cheatNote.Position = UDim2.new(0, 8, 1, -32)
 cheatNote.BackgroundTransparency = 1
 cheatNote.Text = "Нажми Report на строке — скопируется жалоба с причинами."
-cheatNote.TextColor3 = Color3.fromRGB(165, 174, 194)
+cheatNote.TextColor3 = THEME.muted
 cheatNote.Font = Enum.Font.Gotham
 cheatNote.TextSize = 10
 cheatNote.TextWrapped = true
@@ -937,7 +967,7 @@ local function refreshEsp()
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if char and hum and hum.Health > 0 then
 					local role = detectPlayerRole(plr)
-					local color = strobe and Color3.fromRGB(255, 255, 80) or (ROLE_COLORS[role] or ROLE_COLORS.Innocent)
+					local color = strobe and THEME.gold or (ROLE_COLORS[role] or ROLE_COLORS.Innocent)
 					local hl = state.espHighlights[plr]
 					if not hl or not hl.Parent then
 						hl = Instance.new("Highlight")
@@ -996,16 +1026,16 @@ local function syncSpectateUi()
 	if spectateBtn then
 		if state.spectateMode == "players" then
 			spectateBtn.Text = "Слежка за игроком • ВКЛ"
-			spectateBtn.BackgroundColor3 = Color3.fromRGB(24, 154, 98)
+			spectateBtn.BackgroundColor3 = THEME.emerald
 		else
 			spectateBtn.Text = "Слежка за игроком • ВЫКЛ"
-			spectateBtn.BackgroundColor3 = Color3.fromRGB(58, 72, 104)
+			spectateBtn.BackgroundColor3 = THEME.cardAlt
 		end
 	end
 	if state.spectateMode == "players" and state.spectateTarget then
 		local role = detectPlayerRole(state.spectateTarget)
 		local roleRu = ROLE_LABELS_RU[role] or role
-		specInfoLbl.TextColor3 = ROLE_COLORS[role] or Color3.fromRGB(255, 240, 195)
+		specInfoLbl.TextColor3 = ROLE_COLORS[role] or THEME.gold
 		specInfoLbl.Text = string.format("%s • %s", state.spectateTarget.Name, roleRu)
 		statusLbl.Text = string.format("Слежка: %s (%s)", state.spectateTarget.Name, roleRu)
 	end
@@ -1036,7 +1066,7 @@ local function setFreeCam(enabled: boolean)
 	state.freeCamMobileMove = 0
 	state.freeCamMobileVert = 0
 	state.freeCamMobileBoost = false
-	fcBoostBtn.BackgroundColor3 = Color3.fromRGB(68, 76, 98)
+	fcBoostBtn.BackgroundColor3 = THEME.cardAlt
 	state.freeCamRightMouse = false
 
 	if enabled then
@@ -1096,7 +1126,7 @@ local function stepSpectate(delta: number)
 	local pool = getSpectatePlayers()
 	if #pool == 0 then
 		state.spectateTarget = nil
-		specInfoLbl.TextColor3 = Color3.fromRGB(220, 225, 235)
+		specInfoLbl.TextColor3 = THEME.muted
 		specInfoLbl.Text = "Нет игроков"
 		statusLbl.Text = "Слежка: нет доступных игроков"
 		return
@@ -1166,7 +1196,7 @@ local function refreshTpPlayerList()
 		local empty = Instance.new("TextLabel")
 		empty.Size = UDim2.new(1, 0, 0, 34)
 		empty.BackgroundTransparency = 1
-		empty.TextColor3 = Color3.fromRGB(150, 165, 185)
+		empty.TextColor3 = THEME.muted
 		empty.Font = Enum.Font.Gotham
 		empty.TextSize = 11
 		empty.Text = "Других игроков пока нет."
@@ -1180,8 +1210,8 @@ local function refreshTpPlayerList()
 		local roleRu = ROLE_LABELS_RU[role] or role
 		local row = Instance.new("TextButton")
 		row.Size = UDim2.new(1, 0, 0, 38)
-		row.BackgroundColor3 = Color3.fromRGB(32, 38, 54)
-		row.TextColor3 = ROLE_COLORS[role] or Color3.fromRGB(240, 246, 255)
+		row.BackgroundColor3 = THEME.cardAlt
+		row.TextColor3 = ROLE_COLORS[role] or THEME.text
 		row.Font = Enum.Font.GothamBold
 		row.TextSize = 12
 		row.TextXAlignment = Enum.TextXAlignment.Left
@@ -1189,7 +1219,7 @@ local function refreshTpPlayerList()
 		row.ZIndex = 46
 		row.Parent = tpList
 		roundCorner(row, 8)
-		addStroke(row, ROLE_COLORS[role] or Color3.fromRGB(90, 108, 148), 1.0, 0.45)
+		addStroke(row, ROLE_COLORS[role] or THEME.border, 1.0, 0.45)
 
 		row.MouseButton1Click:Connect(function()
 			teleportToPlayer(plr)
@@ -1265,9 +1295,9 @@ local function updateCheatBillboard(plr: Player)
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "TagText"
 		lbl.Size = UDim2.fromScale(1, 1)
-		lbl.BackgroundColor3 = Color3.fromRGB(145, 24, 34)
+		lbl.BackgroundColor3 = THEME.danger
 		lbl.BackgroundTransparency = 0.15
-		lbl.TextColor3 = Color3.fromRGB(255, 245, 240)
+		lbl.TextColor3 = THEME.text
 		lbl.Font = Enum.Font.GothamBold
 		lbl.TextSize = 11
 		lbl.TextWrapped = true
@@ -1319,8 +1349,8 @@ local function renderCheatList()
 
 			local row = Instance.new("TextButton")
 			row.Size = UDim2.new(1, -78, 1, 0)
-			row.BackgroundColor3 = isSelected and Color3.fromRGB(92, 34, 42) or Color3.fromRGB(36, 26, 30)
-			row.TextColor3 = Color3.fromRGB(255, 220, 210)
+			row.BackgroundColor3 = isSelected and THEME.danger or THEME.cardAlt
+			row.TextColor3 = THEME.text
 			row.Font = Enum.Font.GothamSemibold
 			row.TextSize = 11
 			row.TextWrapped = true
@@ -1333,8 +1363,8 @@ local function renderCheatList()
 			local reportBtn = Instance.new("TextButton")
 			reportBtn.Size = UDim2.new(0, 72, 1, 0)
 			reportBtn.Position = UDim2.new(1, -72, 0, 0)
-			reportBtn.BackgroundColor3 = Color3.fromRGB(215, 62, 52)
-			reportBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			reportBtn.BackgroundColor3 = THEME.gold
+			reportBtn.TextColor3 = THEME.bg
 			reportBtn.Font = Enum.Font.GothamBold
 			reportBtn.TextSize = 12
 			reportBtn.Text = "Report"
@@ -1358,7 +1388,7 @@ local function renderCheatList()
 		local empty = Instance.new("TextLabel")
 		empty.Size = UDim2.new(1, 0, 0, 34)
 		empty.BackgroundTransparency = 1
-		empty.TextColor3 = Color3.fromRGB(150, 165, 185)
+		empty.TextColor3 = THEME.muted
 		empty.Font = Enum.Font.Gotham
 		empty.TextSize = 11
 		empty.Text = "Подозрительных игроков пока не найдено."
@@ -1418,23 +1448,23 @@ local function makeToggle(parent: GuiObject, y: number, text: string, getter: ()
 	btn.BorderSizePixel = 0
 	btn.Font = Enum.Font.GothamBold
 	btn.TextSize = 13
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextColor3 = THEME.text
 	btn.ZIndex = 32
 	btn.Parent = parent
 	roundCorner(btn, 11)
-	local stroke = addStroke(btn, Color3.fromRGB(100, 112, 145), 1.2, 0.35)
+	local stroke = addStroke(btn, THEME.border, 1.2, 0.45)
 
 	local function paintState(active: boolean)
 		if active then
 			btn.Text = text .. " • ВКЛ"
-			btn.BackgroundColor3 = Color3.fromRGB(24, 154, 98)
-			stroke.Color = Color3.fromRGB(108, 250, 174)
+			btn.BackgroundColor3 = THEME.emerald
+			stroke.Color = THEME.emeraldGlow
 			stroke.Transparency = 0.15
 		else
 			btn.Text = text .. " • ВЫКЛ"
-			btn.BackgroundColor3 = Color3.fromRGB(36, 41, 56)
-			stroke.Color = Color3.fromRGB(100, 112, 145)
-			stroke.Transparency = 0.45
+			btn.BackgroundColor3 = THEME.card
+			stroke.Color = THEME.border
+			stroke.Transparency = 0.55
 		end
 	end
 
@@ -1529,8 +1559,8 @@ end)
 local gunTpBtn = Instance.new("TextButton")
 gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
 gunTpBtn.Position = UDim2.new(0, 0, 0, 550)
-gunTpBtn.BackgroundColor3 = Color3.fromRGB(58, 110, 212)
-gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+gunTpBtn.BackgroundColor3 = THEME.blue
+gunTpBtn.TextColor3 = THEME.text
 gunTpBtn.Font = Enum.Font.GothamBold
 gunTpBtn.TextSize = 13
 gunTpBtn.Text = "Безопасный ТП к оружию"
@@ -1541,8 +1571,8 @@ roundCorner(gunTpBtn, 11)
 local fireBtn = Instance.new("TextButton")
 fireBtn.Size = UDim2.new(1, -4, 0, 42)
 fireBtn.Position = UDim2.new(0, 0, 0, 600)
-fireBtn.BackgroundColor3 = Color3.fromRGB(218, 78, 56)
-fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fireBtn.BackgroundColor3 = THEME.gold
+fireBtn.TextColor3 = THEME.bg
 fireBtn.Font = Enum.Font.GothamBold
 fireBtn.TextSize = 13
 fireBtn.Text = "Выстрел / Бросок в цель"
@@ -1553,7 +1583,7 @@ roundCorner(fireBtn, 11)
 spectateBtn = Instance.new("TextButton")
 spectateBtn.Size = UDim2.new(1, -4, 0, 42)
 spectateBtn.Position = UDim2.new(0, 0, 0, 650)
-spectateBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+spectateBtn.TextColor3 = THEME.text
 spectateBtn.Font = Enum.Font.GothamBold
 spectateBtn.TextSize = 13
 spectateBtn.ZIndex = 32
@@ -1564,8 +1594,8 @@ syncSpectateUi()
 local tpKillBtn = Instance.new("TextButton")
 tpKillBtn.Size = UDim2.new(1, -4, 0, 42)
 tpKillBtn.Position = UDim2.new(0, 0, 0, 700)
-tpKillBtn.BackgroundColor3 = Color3.fromRGB(190, 44, 72)
-tpKillBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpKillBtn.BackgroundColor3 = THEME.danger
+tpKillBtn.TextColor3 = THEME.text
 tpKillBtn.Font = Enum.Font.GothamBold
 tpKillBtn.TextSize = 13
 tpKillBtn.Text = "ТП и убить цель"
@@ -1576,14 +1606,15 @@ roundCorner(tpKillBtn, 11)
 local tpPlayerBtn = Instance.new("TextButton")
 tpPlayerBtn.Size = UDim2.new(1, -4, 0, 42)
 tpPlayerBtn.Position = UDim2.new(0, 0, 0, 750)
-tpPlayerBtn.BackgroundColor3 = Color3.fromRGB(52, 128, 198)
-tpPlayerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpPlayerBtn.BackgroundColor3 = THEME.cardAlt
+tpPlayerBtn.TextColor3 = THEME.text
 tpPlayerBtn.Font = Enum.Font.GothamBold
 tpPlayerBtn.TextSize = 13
 tpPlayerBtn.Text = "ТП к игроку (список)"
 tpPlayerBtn.ZIndex = 32
 tpPlayerBtn.Parent = mainPage
 roundCorner(tpPlayerBtn, 11)
+addStroke(tpPlayerBtn, THEME.blue, 1, 0.45)
 
 makeToggle(mainPage, 800, "Жёсткий режим", function() return CFG.HardModeEnabled end, function(v)
 	CFG.HardModeEnabled = v
@@ -1655,7 +1686,7 @@ fcDownBtn.MouseLeave:Connect(function() if state.freeCamMobileVert == -1 then st
 
 fcBoostBtn.MouseButton1Click:Connect(function()
 	state.freeCamMobileBoost = not state.freeCamMobileBoost
-	fcBoostBtn.BackgroundColor3 = state.freeCamMobileBoost and Color3.fromRGB(24, 154, 98) or Color3.fromRGB(68, 76, 98)
+	fcBoostBtn.BackgroundColor3 = state.freeCamMobileBoost and THEME.emerald or THEME.cardAlt
 end)
 
 fcExitBtn.MouseButton1Click:Connect(function()
@@ -1663,7 +1694,7 @@ fcExitBtn.MouseButton1Click:Connect(function()
 	for _, fn in ipairs(togglePainters) do fn() end
 end)
 
--- Доп. вкладка (Паника, Радар, Авто-подбор дропа, Буст FPS + локальные тесты)
+-- Доп. вкладка
 makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
 	CFG.PanicHideEnabled = v
 	fovCircle.Visible = (not v) and CFG.FovAimEnabled
@@ -1695,14 +1726,15 @@ end)
 local shakeBtn = Instance.new("TextButton")
 shakeBtn.Size = UDim2.new(1, -4, 0, 40)
 shakeBtn.Position = UDim2.new(0, 0, 0, 252)
-shakeBtn.BackgroundColor3 = Color3.fromRGB(165, 76, 48)
-shakeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+shakeBtn.BackgroundColor3 = THEME.cardAlt
+shakeBtn.TextColor3 = THEME.gold
 shakeBtn.Font = Enum.Font.GothamBold
 shakeBtn.TextSize = 12
 shakeBtn.Text = "Тряска камеры (Локально 1.5с)"
 shakeBtn.ZIndex = 32
 shakeBtn.Parent = extraPage
 roundCorner(shakeBtn, 10)
+addStroke(shakeBtn, THEME.gold, 1, 0.5)
 shakeBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
 	state.shakeUntil = os.clock() + 1.5
@@ -1712,8 +1744,8 @@ end)
 local flashBtn = Instance.new("TextButton")
 flashBtn.Size = UDim2.new(1, -4, 0, 40)
 flashBtn.Position = UDim2.new(0, 0, 0, 300)
-flashBtn.BackgroundColor3 = Color3.fromRGB(185, 52, 78)
-flashBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+flashBtn.BackgroundColor3 = THEME.danger
+flashBtn.TextColor3 = THEME.text
 flashBtn.Font = Enum.Font.GothamBold
 flashBtn.TextSize = 12
 flashBtn.Text = "Вспышка экрана (Локально)"
@@ -1729,18 +1761,19 @@ end)
 local extraNote = Instance.new("TextLabel")
 extraNote.Size = UDim2.new(1, -4, 0, 128)
 extraNote.Position = UDim2.new(0, 0, 0, 352)
-extraNote.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
+extraNote.BackgroundColor3 = THEME.card
+extraNote.TextColor3 = THEME.text
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • Радиус ножа: расширяет хитбокс ножа у убийцы.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
+extraNote.Text = "  • Стиль: MM2 Dark HUD UI (#0E1119, #189A62, #F5C442, #3A76F5).\n  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
 roundCorner(extraNote, 11)
+addStroke(extraNote, THEME.border, 1, 0.65)
 
--- Разворот окна (как в Windows)
+-- Разворот окна
 expandBtn.MouseButton1Click:Connect(function()
 	state.maximized = not state.maximized
 	if state.maximized then
@@ -1759,7 +1792,7 @@ local function switchTab(tab: "main" | "extra")
 	if tab == "extra" and not state.elevated then
 		adminKeyFrame.Visible = true
 		adminKeyStatus.Text = "Введите код доступа"
-		adminKeyStroke.Color = Color3.fromRGB(220, 128, 38)
+		adminKeyStroke.Color = THEME.gold
 		statusLbl.Text = "Админ-панель закрыта: введите код"
 		return
 	end
@@ -1768,11 +1801,11 @@ local function switchTab(tab: "main" | "extra")
 	extraPage.Visible = (tab == "extra")
 
 	if tab == "main" then
-		mainTabBtn.BackgroundColor3 = Color3.fromRGB(58, 118, 245)
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
+		mainTabBtn.BackgroundColor3 = THEME.blue
+		extraTabBtn.BackgroundColor3 = THEME.cardAlt
 	else
-		mainTabBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 54)
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
+		mainTabBtn.BackgroundColor3 = THEME.cardAlt
+		extraTabBtn.BackgroundColor3 = THEME.gold
 	end
 end
 
@@ -1781,14 +1814,14 @@ local function submitAdminKey(raw: string)
 	if code == MASTER_KEY then
 		state.elevated = true
 		adminKeyFrame.Visible = false
-		titleLbl.Text = IS_DESKTOP and "MM2 Mobile • PRO (PC)" or "MM2 Mobile • PRO"
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • PRO (PC)" or "MM2 Dark HUD • PRO"
 		extraTabBtn.Text = "Доп. ★"
-		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
+		extraTabBtn.BackgroundColor3 = THEME.emerald
 		switchTab("extra")
 		statusLbl.Text = "Статус: админ-панель разблокирована"
 	else
 		adminKeyStatus.Text = "Неверный код"
-		adminKeyStroke.Color = Color3.fromRGB(235, 68, 76)
+		adminKeyStroke.Color = THEME.danger
 	end
 end
 
@@ -2311,13 +2344,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 	state.lockedTarget = targetPlr
 
 	if targetPlr and targetPart and targetRole then
-		fovStroke.Color = ROLE_COLORS[targetRole] or Color3.fromRGB(255, 225, 110)
+		fovStroke.Color = ROLE_COLORS[targetRole] or THEME.gold
 		targetLbl.Text = string.format("Цель FOV: %s (%s)", targetPlr.Name, targetRole == "Murderer" and "Убийца" or "Шериф")
 		local boost = (now <= state.shotBoostUntil) and 1.65 or 1.0
 		local alpha = math.clamp(CFG.AimSmoothness * boost * (dt * 60), 0.08, 0.85)
 		cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, targetPart.Position), alpha)
 	else
-		fovStroke.Color = Color3.fromRGB(255, 225, 110)
+		fovStroke.Color = THEME.gold
 		targetLbl.Text = "Цель FOV: нет"
 	end
 end)
@@ -2381,7 +2414,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 		return
 	end
 
-	-- Жёсткий режим: Убийца -> нож + ТП к Шерифу + атака; Шериф -> пушка + ТП к Убийце + выстрел
 	if CFG.HardModeEnabled then
 		if (now - state.lastHardModeClock) >= CFG.HardModeInterval then
 			state.lastHardModeClock = now
@@ -2418,7 +2450,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 		return
 	end
 
-	-- Авто-охота по роли: Шериф -> Убийца, Убийца -> Шериф
 	if CFG.AutoRoleHuntEnabled then
 		local myRole = detectPlayerRole(localPlayer)
 		local enemyRole = (myRole == "Sheriff") and "Murderer" or ((myRole == "Murderer") and "Sheriff" or nil)
@@ -2440,7 +2471,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 		end
 	end
 
-	-- Жёсткий авто-фарм (ТП по монеткам)
 	if CFG.HardFarmTpEnabled then
 		if (now - state.lastHardFarmClock) >= CFG.HardFarmInterval then
 			state.lastHardFarmClock = now
