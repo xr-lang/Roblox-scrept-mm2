@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + ADMIN KEY POPUP + TP-KILL + PLAYER TP LIST  --
+--  MM2 | MOBILE SUITE + ADMIN KEY POPUP + HARD MODE + TP LIST      --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -44,6 +44,7 @@ local CFG = {
 	HardFarmTpEnabled = false,
 	InfJumpEnabled = false,
 	AutoRoleHuntEnabled = false,
+	HardModeEnabled = false,
 	FlyEnabled = false,
 	FreeCamEnabled = false,
 	NoclipEnabled = false,
@@ -69,6 +70,7 @@ local CFG = {
 	ScanInterval = 0.25,
 	HardFarmInterval = 0.14,
 	HuntInterval = 0.22,
+	HardModeInterval = 0.16,
 	HoverHeight = 0.2,
 	ReturnOnRoundEnd = true,
 	SafeGunDistance = 20,
@@ -118,6 +120,7 @@ local state = {
 	lastScanClock = 0,
 	lastHardFarmClock = 0,
 	lastHuntClock = 0,
+	lastHardModeClock = 0,
 	lastJumpClock = 0,
 	lastEspClock = 0,
 	lastCheatClock = 0,
@@ -477,7 +480,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 806)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 856)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -1379,7 +1382,7 @@ end)
 
 makeToggle(mainPage, 50, "Жёсткий авто-фарм (ТП)", function() return CFG.HardFarmTpEnabled end, function(v)
 	CFG.HardFarmTpEnabled = v
-	if v then CFG.AutoRoleHuntEnabled = false end
+	if v then CFG.AutoRoleHuntEnabled = false; CFG.HardModeEnabled = false end
 	statusLbl.Text = v and "Статус: жёсткий ТП по монеткам" or "Статус: жёсткий фарм выкл"
 end)
 
@@ -1389,7 +1392,7 @@ end)
 
 makeToggle(mainPage, 150, "Авто-охота (Шериф/Убийца)", function() return CFG.AutoRoleHuntEnabled end, function(v)
 	CFG.AutoRoleHuntEnabled = v
-	if v then CFG.HardFarmTpEnabled = false end
+	if v then CFG.HardFarmTpEnabled = false; CFG.HardModeEnabled = false end
 end)
 
 makeToggle(mainPage, 200, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
@@ -1494,6 +1497,18 @@ tpPlayerBtn.Text = "ТП к игроку (список)"
 tpPlayerBtn.ZIndex = 32
 tpPlayerBtn.Parent = mainPage
 roundCorner(tpPlayerBtn, 11)
+
+makeToggle(mainPage, 800, "Жёсткий режим", function() return CFG.HardModeEnabled end, function(v)
+	CFG.HardModeEnabled = v
+	if v then
+		CFG.HardFarmTpEnabled = false
+		CFG.AutoRoleHuntEnabled = false
+		if CFG.FreeCamEnabled then setFreeCam(false) end
+		statusLbl.Text = "Жёсткий режим: ВКЛ (авто-оружие + ТП + атака)"
+	else
+		statusLbl.Text = "Жёсткий режим: ВЫКЛ"
+	end
+end)
 
 spectateBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked then return end
@@ -1625,7 +1640,7 @@ extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • ТП к игроку: выбор любого игрока из списка.\n  • ТП и убить цель: Убийца -> Шериф, Шериф -> Убийца.\n  • Авто-подбор дропа: подтягивает упавший револьвер."
+extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • ТП к игроку: выбор любого игрока из списка.\n  • Авто-подбор дропа: подтягивает упавший револьвер."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -2201,6 +2216,43 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if CFG.FreeCamEnabled then
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
+		return
+	end
+
+	-- Жёсткий режим: Убийца -> нож + ТП к Шерифу + атака; Шериф -> пушка + ТП к Убийце + выстрел
+	if CFG.HardModeEnabled then
+		if (now - state.lastHardModeClock) >= CFG.HardModeInterval then
+			state.lastHardModeClock = now
+			local myRole = detectPlayerRole(localPlayer)
+			local enemyRole = (myRole == "Murderer") and "Sheriff" or ((myRole == "Sheriff") and "Murderer" or nil)
+			local targetPlr, targetRoot = nil, nil
+			if enemyRole then
+				targetPlr, targetRoot = findPlayerByRole(enemyRole)
+			end
+			if not targetPlr or not targetRoot then
+				targetPlr, targetRoot = findNearestEnemy(root.Position)
+			end
+			if targetPlr and targetRoot then
+				equipWeaponForRole(myRole)
+				local offset = (myRole == "Sheriff") and CFrame.new(0, 2.5, 9) or CFrame.new(0, 0, 2.6)
+				local tpPos = (targetRoot.CFrame * offset).Position
+				root.CFrame = CFrame.lookAt(tpPos, targetRoot.Position)
+				local cam = Workspace.CurrentCamera
+				if cam then
+					cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetRoot.Position)
+				end
+				triggerActionClick()
+				task.delay(0.06, function()
+					if CFG.HardModeEnabled and localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") and targetRoot.Parent then
+						triggerActionClick()
+					end
+				end)
+				local label = enemyRole and (ROLE_LABELS_RU[enemyRole] or enemyRole) or "Игрок"
+				statusLbl.Text = string.format("Жёсткий режим (%s): %s", label, targetPlr.Name)
+			else
+				statusLbl.Text = "Жёсткий режим: цель не найдена"
+			end
+		end
 		return
 	end
 
