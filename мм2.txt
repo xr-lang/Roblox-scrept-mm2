@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + ADMIN KEY POPUP + HARD MODE + TP LIST      --
+--  MM2 | MOBILE SUITE + HARD MODE + ANTI-FALSE-SCAN + KNIFE REACH    --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -45,6 +45,7 @@ local CFG = {
 	InfJumpEnabled = false,
 	AutoRoleHuntEnabled = false,
 	HardModeEnabled = false,
+	KnifeReachEnabled = false,
 	FlyEnabled = false,
 	FreeCamEnabled = false,
 	NoclipEnabled = false,
@@ -64,6 +65,7 @@ local CFG = {
 	FreeCamSpeed = 52,
 	FreeCamBoostMultiplier = 2.1,
 	FreeCamSensitivity = 0.28,
+	KnifeReachStuds = 14,
 	PickupDistance = 3.5,
 	MaxTargetTime = 2.4,
 	IgnoreCoinSeconds = 4.0,
@@ -82,9 +84,9 @@ local CFG = {
 	AntiAfkInterval = 600,
 
 	ScanRefresh = 0.35,
-	SpeedThreshold = 34,
-	TeleportThreshold = 22,
-	AirTimeThreshold = 2.2,
+	SpeedThreshold = 42,
+	TeleportThreshold = 45,
+	AirTimeThreshold = 2.6,
 }
 
 local state = {
@@ -121,6 +123,7 @@ local state = {
 	lastHardFarmClock = 0,
 	lastHuntClock = 0,
 	lastHardModeClock = 0,
+	lastReachClock = 0,
 	lastJumpClock = 0,
 	lastEspClock = 0,
 	lastCheatClock = 0,
@@ -130,6 +133,8 @@ local state = {
 	noclipActive = false,
 	savedParts = {} :: { [BasePart]: boolean },
 	savedMaterial = {} :: { [BasePart]: Enum.Material },
+	savedKnifeSizes = {} :: { [BasePart]: Vector3 },
+	savedKnifeTransp = {} :: { [BasePart]: number },
 	ignoredCoins = {} :: { [BasePart]: number },
 	espHighlights = {} :: { [Player]: Highlight },
 	cheatBillboards = {} :: { [Player]: BillboardGui },
@@ -138,7 +143,7 @@ local state = {
 	lockedTarget = nil :: Player?,
 	shotBoostUntil = 0,
 
-	playerSamples = {} :: { [Player]: { pos: Vector3, time: number, airTime: number } },
+	playerSamples = {} :: { [Player]: { pos: Vector3, time: number, airTime: number, noclipHits: number } },
 	flagged = {} :: { [Player]: { reasons: { [string]: number } } },
 }
 
@@ -480,7 +485,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 856)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 906)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -834,6 +839,73 @@ local function detectPlayerRole(plr: Player): string
 		return nil
 	end
 	return checkContainer(char) or checkContainer(bp) or "Innocent"
+end
+
+local function restoreKnifeReach()
+	for part, origSize in pairs(state.savedKnifeSizes) do
+		if part and part.Parent then
+			pcall(function()
+				part.Size = origSize
+				local origT = state.savedKnifeTransp[part]
+				if origT ~= nil then part.Transparency = origT end
+			end)
+		end
+	end
+	table.clear(state.savedKnifeSizes)
+	table.clear(state.savedKnifeTransp)
+end
+
+local function updateKnifeReach()
+	if not state.unlocked or not CFG.KnifeReachEnabled or detectPlayerRole(localPlayer) ~= "Murderer" then
+		restoreKnifeReach()
+		return
+	end
+	local char = localPlayer.Character
+	local bp = localPlayer:FindFirstChildOfClass("Backpack")
+	local activeParts = {} :: { [BasePart]: boolean }
+
+	local function processContainer(container: Instance?)
+		if not container then return end
+		for _, tool in ipairs(container:GetChildren()) do
+			if tool:IsA("Tool") and string.find(string.lower(tool.Name), "knife", 1, true) then
+				for _, desc in ipairs(tool:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						local low = string.lower(desc.Name)
+						if low == "handle" or low == "hitbox" or low == "blade" then
+							activeParts[desc] = true
+							if state.savedKnifeSizes[desc] == nil then
+								state.savedKnifeSizes[desc] = desc.Size
+								state.savedKnifeTransp[desc] = desc.Transparency
+							end
+							pcall(function()
+								desc.Massless = true
+								desc.CanCollide = false
+								desc.Size = Vector3.new(CFG.KnifeReachStuds, CFG.KnifeReachStuds, CFG.KnifeReachStuds)
+								desc.Transparency = math.max(desc.Transparency, 0.85)
+							end)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	processContainer(char)
+	processContainer(bp)
+
+	for part, origSize in pairs(state.savedKnifeSizes) do
+		if not activeParts[part] then
+			if part and part.Parent then
+				pcall(function()
+					part.Size = origSize
+					local origT = state.savedKnifeTransp[part]
+					if origT ~= nil then part.Transparency = origT end
+				end)
+			end
+			state.savedKnifeSizes[part] = nil
+			state.savedKnifeTransp[part] = nil
+		end
+	end
 end
 
 local function refreshEsp()
@@ -1428,6 +1500,9 @@ end)
 makeToggle(mainPage, 450, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
 	CFG.CheaterScanEnabled = v
 	cheatFrame.Visible = v
+	if v then
+		table.clear(state.playerSamples)
+	end
 	task.defer(function()
 		refreshAllCheatBillboards()
 		if v then renderCheatList() end
@@ -1508,6 +1583,13 @@ makeToggle(mainPage, 800, "Жёсткий режим", function() return CFG.Har
 	else
 		statusLbl.Text = "Жёсткий режим: ВЫКЛ"
 	end
+end)
+
+makeToggle(mainPage, 850, "Увеличенный радиус ножа", function() return CFG.KnifeReachEnabled end, function(v)
+	CFG.KnifeReachEnabled = v
+	state.lastReachClock = 0
+	updateKnifeReach()
+	statusLbl.Text = v and string.format("Радиус ножа: %d studs (Убийца)", CFG.KnifeReachStuds) or "Радиус ножа: стандарт"
 end)
 
 spectateBtn.MouseButton1Click:Connect(function()
@@ -1640,7 +1722,7 @@ extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • ТП к игроку: выбор любого игрока из списка.\n  • Авто-подбор дропа: подтягивает упавший револьвер."
+extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • Радиус ножа: расширяет хитбокс ножа у убийцы.\n  • Поиск читеров: игнорирует лобби/сброс раунда и проходы."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1769,6 +1851,20 @@ local function flagPlayer(plr: Player, reason: string)
 	updateCheatBillboard(plr)
 end
 
+local function isPassableMapPart(inst: BasePart): boolean
+	if not inst.CanCollide or not inst.CanTouch then return true end
+	if inst.Transparency >= 0.5 then return true end
+	local low = string.lower(inst.Name)
+	local parentLow = inst.Parent and string.lower(inst.Parent.Name) or ""
+	local skipWords = { "door", "gate", "glass", "laser", "barrier", "effect", "hitbox", "coin", "trigger", "zone", "lobby" }
+	for _, w in ipairs(skipWords) do
+		if string.find(low, w, 1, true) or string.find(parentLow, w, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function scanServerCheaters(now: number)
 	if not state.unlocked or not CFG.CheaterScanEnabled then return end
 	local rayParams = RaycastParams.new()
@@ -1786,35 +1882,52 @@ local function scanServerCheaters(now: number)
 				local prev = state.playerSamples[plr]
 				if prev then
 					local dt = now - prev.time
-					if dt >= 0.12 and dt <= 2.0 then
+					if dt >= 0.14 and dt <= 1.2 then
 						local delta = pos - prev.pos
 						local horizSpeed = Vector3.new(delta.X, 0, delta.Z).Magnitude / dt
 						local dist = delta.Magnitude
 						local groundHit = Workspace:Raycast(pos, Vector3.new(0, -6.5, 0), rayParams)
 						local airTime = groundHit and 0 or (prev.airTime + dt)
-						if airTime >= CFG.AirTimeThreshold and math.abs(delta.Y) < 4.5 then
-							flagPlayer(plr, "Fly")
-							airTime = 0.5
-							dirty = true
-						end
-						if dist >= 2.2 and dist <= 28 then
-							local wallHit = Workspace:Raycast(prev.pos, delta, rayParams)
-							if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and wallHit.Instance.Transparency < 0.85 then
-								flagPlayer(plr, "Noclip")
+						local noclipHits = prev.noclipHits or 0
+
+						-- Игнорируем сброс раунда / телепорт в лобби (резкий скачок > 110 studs или смена состояния)
+						local isRoundReset = dist > 110
+						if not isRoundReset then
+							if airTime >= CFG.AirTimeThreshold and math.abs(delta.Y) < 4.5 and horizSpeed > 4 then
+								flagPlayer(plr, "Fly")
+								airTime = 0.8
 								dirty = true
 							end
+							if dist >= 3.2 and dist <= 26 and horizSpeed < 65 then
+								local wallHit = Workspace:Raycast(prev.pos, delta, rayParams)
+								if wallHit and wallHit.Instance and not isPassableMapPart(wallHit.Instance) then
+									noclipHits += 1
+									if noclipHits >= 2 then
+										flagPlayer(plr, "Noclip")
+										noclipHits = 0
+										dirty = true
+									end
+								else
+									noclipHits = math.max(0, noclipHits - 1)
+								end
+							end
+							if dist >= CFG.TeleportThreshold and dist <= 110 and horizSpeed >= CFG.SpeedThreshold then
+								flagPlayer(plr, "AutoFarm/TP")
+								dirty = true
+							elseif horizSpeed >= CFG.SpeedThreshold then
+								flagPlayer(plr, "Speed/Farm")
+								dirty = true
+							end
+						else
+							airTime = 0
+							noclipHits = 0
 						end
-						if dist >= CFG.TeleportThreshold then
-							flagPlayer(plr, "AutoFarm/TP")
-							dirty = true
-						elseif horizSpeed >= CFG.SpeedThreshold then
-							flagPlayer(plr, "Speed/Farm")
-							dirty = true
-						end
-						state.playerSamples[plr] = { pos = pos, time = now, airTime = airTime }
+						state.playerSamples[plr] = { pos = pos, time = now, airTime = airTime, noclipHits = noclipHits }
+					elseif dt > 1.2 then
+						state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 }
 					end
 				else
-					state.playerSamples[plr] = { pos = pos, time = now, airTime = 0 }
+					state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 }
 				end
 			else
 				state.playerSamples[plr] = nil
@@ -1826,6 +1939,7 @@ end
 
 clearLogBtn.MouseButton1Click:Connect(function()
 	table.clear(state.flagged)
+	table.clear(state.playerSamples)
 	state.selectedSuspect = nil
 	clearCheatBillboards()
 	renderCheatList()
@@ -2170,6 +2284,11 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if not state.unlocked then return end
 	local now = os.clock()
 
+	if (now - state.lastReachClock) >= 0.4 then
+		state.lastReachClock = now
+		updateKnifeReach()
+	end
+
 	if CFG.AntiAfkEnabled and (now - state.lastAntiAfkClock) >= CFG.AntiAfkInterval then
 		state.lastAntiAfkClock = now
 		pcall(function()
@@ -2374,6 +2493,7 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 localPlayer.CharacterAdded:Connect(function(char)
+	restoreKnifeReach()
 	if CFG.FreeCamEnabled then
 		CFG.FreeCamEnabled = false
 		freeCamPad.Visible = false
@@ -2400,4 +2520,5 @@ localPlayer.CharacterAdded:Connect(function(char)
 	local root = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	if root then state.spawnAnchor = root.Position end
 	if CFG.EspEnabled then task.defer(refreshEsp) end
+	if CFG.KnifeReachEnabled then task.defer(updateKnifeReach) end
 end)
