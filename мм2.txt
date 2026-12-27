@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + HARD MODE + ANTI-FALSE-SCAN + KNIFE REACH    --
+--  MM2 | MOBILE SUITE + HARD MODE + KNIFE REACH + PC ANTI-FREEZE     --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -11,6 +11,10 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+local IS_DESKTOP = UserInputService.KeyboardEnabled
+	and UserInputService.MouseEnabled
+	and not UserInputService.TouchEnabled
 
 local function resolveGuiParent()
 	local okCustom, custom = pcall(function()
@@ -69,21 +73,25 @@ local CFG = {
 	PickupDistance = 3.5,
 	MaxTargetTime = 2.4,
 	IgnoreCoinSeconds = 4.0,
-	ScanInterval = 0.25,
-	HardFarmInterval = 0.14,
-	HuntInterval = 0.22,
-	HardModeInterval = 0.16,
+	ScanInterval = IS_DESKTOP and 0.42 or 0.25,
+	HardFarmInterval = IS_DESKTOP and 0.20 or 0.14,
+	HuntInterval = IS_DESKTOP and 0.26 or 0.22,
+	HardModeInterval = IS_DESKTOP and 0.20 or 0.16,
 	HoverHeight = 0.2,
 	ReturnOnRoundEnd = true,
 	SafeGunDistance = 20,
 
 	FovRadius = 115,
 	AimSmoothness = 0.28,
-	EspRefreshInterval = 0.2,
+	EspRefreshInterval = IS_DESKTOP and 0.40 or 0.20,
+	GunScanInterval = IS_DESKTOP and 3.5 or 1.5,
+	GunPickupInterval = IS_DESKTOP and 1.1 or 0.45,
+	ReachRefreshInterval = IS_DESKTOP and 0.9 or 0.4,
+	CoinContainerRefresh = IS_DESKTOP and 2.5 or 1.0,
 
 	AntiAfkInterval = 600,
 
-	ScanRefresh = 0.35,
+	ScanRefresh = IS_DESKTOP and 0.65 or 0.35,
 	SpeedThreshold = 42,
 	TeleportThreshold = 45,
 	AirTimeThreshold = 2.6,
@@ -103,6 +111,10 @@ local state = {
 	spectateIndex = 0,
 	lastGunAlertMsgAt = 0,
 	lastGunPickupClock = 0,
+	lastGunScanClock = 0,
+	cachedGun = nil :: BasePart?,
+	lastCoinContainersClock = 0,
+	coinContainers = {} :: { Instance },
 
 	freeCamPos = Vector3.zero,
 	freeCamYaw = 0,
@@ -412,7 +424,7 @@ local titleLbl = Instance.new("TextLabel")
 titleLbl.Size = UDim2.new(1, -146, 1, 0)
 titleLbl.Position = UDim2.new(0, 12, 0, 0)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "MM2 Mobile"
+titleLbl.Text = IS_DESKTOP and "MM2 Mobile • PC" or "MM2 Mobile"
 titleLbl.TextColor3 = Color3.fromRGB(255, 224, 115)
 titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextSize = 14
@@ -539,7 +551,7 @@ local statusLbl = Instance.new("TextLabel")
 statusLbl.Size = UDim2.new(1, -14, 0, 24)
 statusLbl.Position = UDim2.new(0, 7, 0, 45)
 statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Статус: готово"
+statusLbl.Text = IS_DESKTOP and "Статус: готово (PC anti-freeze)" or "Статус: готово"
 statusLbl.TextColor3 = Color3.fromRGB(170, 182, 205)
 statusLbl.Font = Enum.Font.Gotham
 statusLbl.TextSize = 11
@@ -1722,7 +1734,7 @@ extraNote.TextColor3 = Color3.fromRGB(215, 224, 245)
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • Радиус ножа: расширяет хитбокс ножа у убийцы.\n  • Поиск читеров: игнорирует лобби/сброс раунда и проходы."
+extraNote.Text = "  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • Радиус ножа: расширяет хитбокс ножа у убийцы.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1769,7 +1781,7 @@ local function submitAdminKey(raw: string)
 	if code == MASTER_KEY then
 		state.elevated = true
 		adminKeyFrame.Visible = false
-		titleLbl.Text = "MM2 Mobile • PRO"
+		titleLbl.Text = IS_DESKTOP and "MM2 Mobile • PRO (PC)" or "MM2 Mobile • PRO"
 		extraTabBtn.Text = "Доп. ★"
 		extraTabBtn.BackgroundColor3 = Color3.fromRGB(220, 128, 38)
 		switchTab("extra")
@@ -1804,7 +1816,7 @@ openBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Обзор Free Cam мышью и свайпами
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+UserInputService.InputBegan:Connect(function(input)
 	if not state.unlocked or not CFG.FreeCamEnabled then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
 		state.freeCamRightMouse = true
@@ -1890,7 +1902,6 @@ local function scanServerCheaters(now: number)
 						local airTime = groundHit and 0 or (prev.airTime + dt)
 						local noclipHits = prev.noclipHits or 0
 
-						-- Игнорируем сброс раунда / телепорт в лобби (резкий скачок > 110 studs или смена состояния)
 						local isRoundReset = dist > 110
 						if not isRoundReset then
 							if airTime >= CFG.AirTimeThreshold and math.abs(delta.Y) < 4.5 and horizSpeed > 4 then
@@ -1945,15 +1956,32 @@ clearLogBtn.MouseButton1Click:Connect(function()
 	renderCheatList()
 end)
 
-local function findDroppedGunPart(): BasePart?
+local function isValidDroppedGun(obj: BasePart?): boolean
+	if not obj or not obj.Parent or not obj:IsDescendantOf(Workspace) then return false end
+	if obj:IsDescendantOf(localPlayer.Character or Workspace) then return false end
+	if Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model")) then return false end
+	return true
+end
+
+local function findDroppedGunPart(now: number?, forceScan: boolean?): BasePart?
+	local t = now or os.clock()
+	if not forceScan and isValidDroppedGun(state.cachedGun) then
+		return state.cachedGun
+	end
+	if not forceScan and (t - state.lastGunScanClock) < CFG.GunScanInterval then
+		return nil
+	end
+	state.lastGunScanClock = t
+	state.cachedGun = nil
+
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("BasePart") then
 			local low = string.lower(obj.Name)
 			local parentLow = obj.Parent and string.lower(obj.Parent.Name) or ""
 			if (low == "gun" or low == "revolver" or parentLow == "gun" or parentLow == "revolver")
-				and not obj:IsDescendantOf(localPlayer.Character or Workspace)
-				and not Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model"))
+				and isValidDroppedGun(obj)
 			then
+				state.cachedGun = obj
 				return obj
 			end
 		end
@@ -2079,7 +2107,7 @@ end
 gunTpBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked then return end
 	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local gunPart = findDroppedGunPart()
+	local gunPart = findDroppedGunPart(os.clock(), true)
 	if not (root and gunPart) then
 		statusLbl.Text = "Статус: оружие на карте не найдено"
 		return
@@ -2150,11 +2178,24 @@ local function isCoinCandidate(obj: Instance): BasePart?
 	return nil
 end
 
+local function getCoinContainers(now: number): { Instance }
+	if (now - state.lastCoinContainersClock) >= CFG.CoinContainerRefresh then
+		state.lastCoinContainersClock = now
+		table.clear(state.coinContainers)
+		for _, container in ipairs(Workspace:GetChildren()) do
+			local coinFolder = container:FindFirstChild("CoinContainer")
+			if coinFolder then
+				table.insert(state.coinContainers, coinFolder)
+			end
+		end
+	end
+	return state.coinContainers
+end
+
 local function findNearestCoin(origin: Vector3, now: number): BasePart?
 	local bestPart, bestDist = nil, math.huge
-	for _, container in ipairs(Workspace:GetChildren()) do
-		local coinFolder = container:FindFirstChild("CoinContainer")
-		if coinFolder then
+	for _, coinFolder in ipairs(getCoinContainers(now)) do
+		if coinFolder.Parent then
 			for _, item in ipairs(coinFolder:GetChildren()) do
 				local coinPart = isCoinCandidate(item) or item:FindFirstChildWhichIsA("BasePart", true)
 				if coinPart and coinPart:IsA("BasePart") and coinPart.Parent and not isCoinIgnored(coinPart, now) then
@@ -2199,12 +2240,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 		flashOverlay.BackgroundTransparency = 1
 	end
 
-	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
+	local frameLag = IS_DESKTOP and (dt > 0.06)
+	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and not frameLag and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
 		state.lastEspClock = now
 		refreshEsp()
 	end
 
-	if CFG.CheaterScanEnabled and not CFG.PanicHideEnabled then
+	if CFG.CheaterScanEnabled and not CFG.PanicHideEnabled and not frameLag then
 		for plr in pairs(state.flagged) do updateCheatBillboard(plr) end
 	end
 
@@ -2284,7 +2326,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if not state.unlocked then return end
 	local now = os.clock()
 
-	if (now - state.lastReachClock) >= 0.4 then
+	if (now - state.lastReachClock) >= CFG.ReachRefreshInterval then
 		state.lastReachClock = now
 		updateKnifeReach()
 	end
@@ -2298,9 +2340,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 		end)
 	end
 
-	if state.elevated and CFG.AutoGunAlertEnabled and (now - state.lastGunAlertClock) >= 1.5 then
+	if state.elevated and CFG.AutoGunAlertEnabled and (now - state.lastGunAlertClock) >= CFG.GunScanInterval then
 		state.lastGunAlertClock = now
-		if findDroppedGunPart() and (now - state.lastGunAlertMsgAt) >= 6 then
+		if findDroppedGunPart(now, false) and (now - state.lastGunAlertMsgAt) >= 6 then
 			state.lastGunAlertMsgAt = now
 			statusLbl.Text = "Радар: револьвер упал на карту!"
 		end
@@ -2319,14 +2361,15 @@ RunService.Heartbeat:Connect(function(dt: number)
 		return
 	end
 
-	if state.elevated and CFG.AutoPickupGunEnabled and not CFG.FreeCamEnabled and (now - state.lastGunPickupClock) >= 0.45 then
-		local gunPart = findDroppedGunPart()
+	if state.elevated and CFG.AutoPickupGunEnabled and not CFG.FreeCamEnabled and (now - state.lastGunPickupClock) >= CFG.GunPickupInterval then
+		local gunPart = findDroppedGunPart(now, false)
 		if gunPart then
 			local _, killerRoot = findPlayerByRole("Murderer")
 			local safe = (not killerRoot) or ((killerRoot.Position - gunPart.Position).Magnitude >= CFG.SafeGunDistance)
 			if safe then
 				state.lastGunPickupClock = now
 				root.CFrame = gunPart.CFrame + Vector3.new(0, 2.0, 0)
+				state.cachedGun = nil
 				statusLbl.Text = "Авто-подбор: оружие подобрано"
 			end
 		end
@@ -2494,6 +2537,9 @@ end)
 
 localPlayer.CharacterAdded:Connect(function(char)
 	restoreKnifeReach()
+	state.cachedGun = nil
+	table.clear(state.coinContainers)
+	state.lastCoinContainersClock = 0
 	if CFG.FreeCamEnabled then
 		CFG.FreeCamEnabled = false
 		freeCamPad.Visible = false
