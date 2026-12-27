@@ -46,6 +46,7 @@ local CFG = {
 	InfJumpEnabled = false,
 	AutoRoleHuntEnabled = false,
 	FlyEnabled = false,
+	FreeCamEnabled = false,
 	NoclipEnabled = false,
 	EspEnabled = false,
 	FovAimEnabled = false,
@@ -59,6 +60,9 @@ local CFG = {
 
 	FlySpeed = 30,
 	ManualFlySpeed = 38,
+	FreeCamSpeed = 52,
+	FreeCamBoostMultiplier = 2.1,
+	FreeCamSensitivity = 0.25,
 	PickupDistance = 3.5,
 	MaxTargetTime = 2.4,
 	IgnoreCoinSeconds = 4.0,
@@ -89,6 +93,16 @@ local state = {
 	espRefreshing = false,
 	shakeUntil = 0,
 	flashUntil = 0,
+
+	freeCamPos = Vector3.zero,
+	freeCamYaw = 0,
+	freeCamPitch = 0,
+	freeCamSavedCamType = nil :: Enum.CameraType?,
+	freeCamSavedWalkSpeed = nil :: number?,
+	freeCamSavedJumpPower = nil :: number?,
+	freeCamSavedAutoRotate = nil :: boolean?,
+	freeCamRightMouse = false,
+	freeCamMobileMove = 0,
 
 	collectedCount = 0,
 	currentCoin = nil :: BasePart?,
@@ -199,6 +213,56 @@ screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 999
 screenGui.Parent = guiParent
+
+-- Мобильная панель управления Free Cam
+local freeCamPad = Instance.new("Frame")
+freeCamPad.Name = "FreeCamPad"
+freeCamPad.AnchorPoint = Vector2.new(0.5, 1)
+freeCamPad.Position = UDim2.new(0.5, 0, 1, -18)
+freeCamPad.Size = UDim2.fromOffset(236, 46)
+freeCamPad.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+freeCamPad.BackgroundTransparency = 0.2
+freeCamPad.Visible = false
+freeCamPad.ZIndex = 45
+freeCamPad.Parent = screenGui
+roundCorner(freeCamPad, 12)
+addStroke(freeCamPad, Color3.fromRGB(98, 175, 255), 1.3, 0.25)
+
+local fcFwdBtn = Instance.new("TextButton")
+fcFwdBtn.Size = UDim2.fromOffset(70, 34)
+fcFwdBtn.Position = UDim2.fromOffset(6, 6)
+fcFwdBtn.BackgroundColor3 = Color3.fromRGB(42, 92, 195)
+fcFwdBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fcFwdBtn.Font = Enum.Font.GothamBold
+fcFwdBtn.TextSize = 12
+fcFwdBtn.Text = "Вперёд"
+fcFwdBtn.ZIndex = 46
+fcFwdBtn.Parent = freeCamPad
+roundCorner(fcFwdBtn, 8)
+
+local fcBackBtn = Instance.new("TextButton")
+fcBackBtn.Size = UDim2.fromOffset(70, 34)
+fcBackBtn.Position = UDim2.fromOffset(82, 6)
+fcBackBtn.BackgroundColor3 = Color3.fromRGB(42, 92, 195)
+fcBackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fcBackBtn.Font = Enum.Font.GothamBold
+fcBackBtn.TextSize = 12
+fcBackBtn.Text = "Назад"
+fcBackBtn.ZIndex = 46
+fcBackBtn.Parent = freeCamPad
+roundCorner(fcBackBtn, 8)
+
+local fcExitBtn = Instance.new("TextButton")
+fcExitBtn.Size = UDim2.fromOffset(72, 34)
+fcExitBtn.Position = UDim2.fromOffset(158, 6)
+fcExitBtn.BackgroundColor3 = Color3.fromRGB(196, 54, 62)
+fcExitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fcExitBtn.Font = Enum.Font.GothamBold
+fcExitBtn.TextSize = 12
+fcExitBtn.Text = "Выход"
+fcExitBtn.ZIndex = 46
+fcExitBtn.Parent = freeCamPad
+roundCorner(fcExitBtn, 8)
 
 -- Локальная вспышка для теста триггера в админ-меню
 local flashOverlay = Instance.new("Frame")
@@ -445,7 +509,7 @@ mainPage.Position = UDim2.new(0, 8, 0, 90)
 mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 606)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 656)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -669,6 +733,65 @@ local function refreshEsp()
 	end)
 	state.espRefreshing = false
 	if not ok then warn("[MM2 ESP]", err) end
+end
+
+local function setFreeCam(enabled: boolean)
+	local cam = Workspace.CurrentCamera
+	local char = localPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+
+	CFG.FreeCamEnabled = enabled
+	freeCamPad.Visible = enabled and state.unlocked
+	state.freeCamMobileMove = 0
+	state.freeCamRightMouse = false
+
+	if enabled then
+		if cam then
+			state.freeCamSavedCamType = cam.CameraType
+			cam.CameraType = Enum.CameraType.Scriptable
+			state.freeCamPos = cam.CFrame.Position
+			local _, yaw, pitch = cam.CFrame:ToOrientation()
+			state.freeCamYaw = yaw
+			state.freeCamPitch = pitch
+		elseif root then
+			state.freeCamPos = root.Position + Vector3.new(0, 5, 0)
+		end
+
+		if hum then
+			state.freeCamSavedWalkSpeed = hum.WalkSpeed
+			state.freeCamSavedJumpPower = hum.JumpPower
+			state.freeCamSavedAutoRotate = hum.AutoRotate
+			hum.WalkSpeed = 0
+			hum.JumpPower = 0
+			hum.AutoRotate = false
+		end
+		if root then
+			root.Anchored = true
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+		statusLbl.Text = "Free Cam: WASD/E/Q, ПКМ — обзор, Shift — ускорение"
+	else
+		if root then
+			root.Anchored = false
+		end
+		if hum then
+			if state.freeCamSavedWalkSpeed ~= nil then hum.WalkSpeed = state.freeCamSavedWalkSpeed end
+			if state.freeCamSavedJumpPower ~= nil then hum.JumpPower = state.freeCamSavedJumpPower end
+			if state.freeCamSavedAutoRotate ~= nil then hum.AutoRotate = state.freeCamSavedAutoRotate end
+		end
+		state.freeCamSavedWalkSpeed = nil
+		state.freeCamSavedJumpPower = nil
+		state.freeCamSavedAutoRotate = nil
+
+		if cam then
+			cam.CameraType = state.freeCamSavedCamType or Enum.CameraType.Custom
+			if hum then cam.CameraSubject = hum end
+		end
+		state.freeCamSavedCamType = nil
+		statusLbl.Text = "Free Cam выключен"
+	end
 end
 
 local function clearCheatBillboards()
@@ -960,18 +1083,22 @@ makeToggle(mainPage, 200, "Полёт (Fly)", function() return CFG.FlyEnabled e
 	if hum then hum.PlatformStand = false end
 end)
 
-makeToggle(mainPage, 250, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
+makeToggle(mainPage, 250, "Free Cam", function() return CFG.FreeCamEnabled end, function(v)
+	setFreeCam(v)
+end)
+
+makeToggle(mainPage, 300, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
 	CFG.NoclipEnabled = v
 	if not v then applyNoclip(localPlayer.Character, false) end
 end)
 
-makeToggle(mainPage, 300, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
+makeToggle(mainPage, 350, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
 	CFG.EspEnabled = v
 	state.lastEspClock = os.clock()
 	task.defer(refreshEsp)
 end)
 
-makeToggle(mainPage, 350, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
+makeToggle(mainPage, 400, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
 	CFG.FovAimEnabled = v
 	fovCircle.Visible = v and not CFG.PanicHideEnabled
 	if not v then
@@ -980,7 +1107,7 @@ makeToggle(mainPage, 350, "FOV Автоприцел", function() return CFG.FovA
 	end
 end)
 
-makeToggle(mainPage, 400, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
+makeToggle(mainPage, 450, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
 	CFG.CheaterScanEnabled = v
 	cheatFrame.Visible = v
 	task.defer(function()
@@ -989,14 +1116,14 @@ makeToggle(mainPage, 400, "Поиск читеров", function() return CFG.Che
 	end)
 end)
 
-makeToggle(mainPage, 450, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
+makeToggle(mainPage, 500, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
 	CFG.AntiAfkEnabled = v
 	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
 end)
 
 local gunTpBtn = Instance.new("TextButton")
 gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
-gunTpBtn.Position = UDim2.new(0, 0, 0, 500)
+gunTpBtn.Position = UDim2.new(0, 0, 0, 550)
 gunTpBtn.BackgroundColor3 = Color3.fromRGB(58, 110, 212)
 gunTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 gunTpBtn.Font = Enum.Font.GothamBold
@@ -1008,7 +1135,7 @@ roundCorner(gunTpBtn, 11)
 
 local fireBtn = Instance.new("TextButton")
 fireBtn.Size = UDim2.new(1, -4, 0, 42)
-fireBtn.Position = UDim2.new(0, 0, 0, 550)
+fireBtn.Position = UDim2.new(0, 0, 0, 600)
 fireBtn.BackgroundColor3 = Color3.fromRGB(218, 78, 56)
 fireBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 fireBtn.Font = Enum.Font.GothamBold
@@ -1017,6 +1144,20 @@ fireBtn.Text = "Выстрел / Бросок в цель"
 fireBtn.ZIndex = 32
 fireBtn.Parent = mainPage
 roundCorner(fireBtn, 11)
+
+-- Мобильные кнопки Free Cam
+fcFwdBtn.MouseButton1Down:Connect(function() state.freeCamMobileMove = 1 end)
+fcFwdBtn.MouseButton1Up:Connect(function() state.freeCamMobileMove = 0 end)
+fcFwdBtn.MouseLeave:Connect(function() if state.freeCamMobileMove == 1 then state.freeCamMobileMove = 0 end end)
+
+fcBackBtn.MouseButton1Down:Connect(function() state.freeCamMobileMove = -1 end)
+fcBackBtn.MouseButton1Up:Connect(function() state.freeCamMobileMove = 0 end)
+fcBackBtn.MouseLeave:Connect(function() if state.freeCamMobileMove == -1 then state.freeCamMobileMove = 0 end end)
+
+fcExitBtn.MouseButton1Click:Connect(function()
+	setFreeCam(false)
+	for _, fn in ipairs(togglePainters) do fn() end
+end)
 
 -- Доп. вкладка (Паника, Радар, Буст FPS + локальные тесты)
 makeToggle(extraPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
@@ -1176,6 +1317,32 @@ openBtn.MouseButton1Click:Connect(function()
 	mainFrame.Visible = true
 	cheatFrame.Visible = CFG.CheaterScanEnabled
 	openBtn.Visible = false
+end)
+
+-- Обзор Free Cam мышью и свайпами
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not state.unlocked or not CFG.FreeCamEnabled then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		state.freeCamRightMouse = true
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		state.freeCamRightMouse = false
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input, gameProcessed)
+	if not state.unlocked or not CFG.FreeCamEnabled then return end
+	local canRotate = (input.UserInputType == Enum.UserInputType.MouseMovement and state.freeCamRightMouse)
+		or (input.UserInputType == Enum.UserInputType.Touch and not gameProcessed)
+	if canRotate then
+		local dx = input.Delta.X * CFG.FreeCamSensitivity * 0.01745
+		local dy = input.Delta.Y * CFG.FreeCamSensitivity * 0.01745
+		state.freeCamYaw -= dx
+		state.freeCamPitch = math.clamp(state.freeCamPitch - dy, math.rad(-85), math.rad(85))
+	end
 end)
 
 -- Бесконечный прыжок
@@ -1460,6 +1627,37 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local cam = Workspace.CurrentCamera
 	if not cam then return end
 
+	if CFG.FreeCamEnabled then
+		cam.CameraType = Enum.CameraType.Scriptable
+		local rot = CFrame.fromOrientation(state.freeCamPitch, state.freeCamYaw, 0)
+		local moveVec = Vector3.zero
+
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveVec += Vector3.new(0, 0, -1) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveVec += Vector3.new(0, 0, 1) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveVec += Vector3.new(-1, 0, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveVec += Vector3.new(1, 0, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.E) then moveVec += Vector3.new(0, 1, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Q) then moveVec += Vector3.new(0, -1, 0) end
+		if state.freeCamMobileMove ~= 0 then moveVec += Vector3.new(0, 0, -state.freeCamMobileMove) end
+
+		local speed = CFG.FreeCamSpeed
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
+			speed *= CFG.FreeCamBoostMultiplier
+		end
+
+		if moveVec.Magnitude > 0 then
+			state.freeCamPos += (rot * moveVec.Unit) * (speed * dt)
+		end
+
+		local cf = CFrame.new(state.freeCamPos) * rot
+		if now < state.shakeUntil then
+			local off = Vector3.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
+			cf = cf * CFrame.new(off)
+		end
+		cam.CFrame = cf
+		return
+	end
+
 	if now < state.shakeUntil then
 		local off = Vector3.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
 		cam.CFrame = cam.CFrame * CFrame.new(off)
@@ -1511,6 +1709,12 @@ RunService.Heartbeat:Connect(function(dt: number)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not char or not hum or not root or hum.Health <= 0 then
 		state.currentCoin = nil
+		return
+	end
+
+	if CFG.FreeCamEnabled then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
 		return
 	end
 
@@ -1628,6 +1832,15 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 localPlayer.CharacterAdded:Connect(function(char)
+	if CFG.FreeCamEnabled then
+		CFG.FreeCamEnabled = false
+		freeCamPad.Visible = false
+		state.freeCamSavedCamType = nil
+		state.freeCamSavedWalkSpeed = nil
+		state.freeCamSavedJumpPower = nil
+		state.freeCamSavedAutoRotate = nil
+		for _, fn in ipairs(togglePainters) do fn() end
+	end
 	state.currentCoin = nil
 	state.spawnAnchor = nil
 	table.clear(state.savedParts)
