@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + DARK HUD UI + CONSOLE + PC ANTI-FREEZE      --
+--  MM2 | MOBILE SUITE + DARK HUD UI + CONSOLE + MASTER KEY TAB      --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -41,7 +41,16 @@ if guiParent:FindFirstChild(GUI_NAME) then
 	pcall(function() guiParent[GUI_NAME]:Destroy() end)
 end
 
-local MASTER_KEY = "18958503"
+local MASTER_ADMIN_CODE = "18958503"
+
+local function hashKey(s: string): number
+	local h = 2166136261
+	for i = 1, #s do
+		h = bit32.bxor(h, string.byte(s, i))
+		h = (h * 16777619) % 4294967296
+	end
+	return h
+end
 
 -- Палитра стиля MM2 Dark HUD UI (#0E1119, #189A62, #F5C442, #3A76F5)
 local THEME = {
@@ -117,8 +126,9 @@ local CFG = {
 local state = {
 	unlocked = true,
 	elevated = false,
+	isMasterAdmin = false,
 	maximized = false,
-	activeTab = "main" :: "main" | "extra" | "console",
+	activeTab = "main" :: "main" | "extra" | "key" | "console",
 	espRefreshing = false,
 	shakeUntil = 0,
 	flashUntil = 0,
@@ -181,6 +191,8 @@ local state = {
 	deathLogged = {} :: { [Player]: number },
 	charConns = {} :: { [Player]: RBXScriptConnection },
 	lastGunAnnouncedAt = 0,
+
+	tempKeys = {} :: { [number]: { expiresAt: number, label: string } },
 }
 
 local ROLE_COLORS = {
@@ -489,7 +501,10 @@ closeBtn.ZIndex = 33
 closeBtn.Parent = header
 roundCorner(closeBtn, 8)
 
--- Вкладки (после активации админ-панели «Доп.» появляется «Консоль»)
+-- Вкладки:
+-- До активации: Главная | Доп. 🔒
+-- Временный ключ: Главная | Доп. | Консоль
+-- Главный админ (18958503): Главная | Доп. | Ключ | Консоль
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -16, 0, 34)
 tabBar.Position = UDim2.new(0, 8, 0, 50)
@@ -524,9 +539,22 @@ extraTabBtn.ZIndex = 32
 extraTabBtn.Parent = tabBar
 roundCorner(extraTabBtn, 8)
 
+local keyTabBtn = Instance.new("TextButton")
+keyTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
+keyTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+keyTabBtn.BackgroundColor3 = THEME.cardAlt
+keyTabBtn.TextColor3 = THEME.gold
+keyTabBtn.Font = Enum.Font.GothamBold
+keyTabBtn.TextSize = 12
+keyTabBtn.Text = "Ключ"
+keyTabBtn.Visible = false
+keyTabBtn.ZIndex = 32
+keyTabBtn.Parent = tabBar
+roundCorner(keyTabBtn, 8)
+
 local consoleTabBtn = Instance.new("TextButton")
-consoleTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
-consoleTabBtn.Position = UDim2.new(0.666, 2, 0, 3)
+consoleTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
+consoleTabBtn.Position = UDim2.new(0.75, 1, 0, 3)
 consoleTabBtn.BackgroundColor3 = THEME.cardAlt
 consoleTabBtn.TextColor3 = THEME.emeraldGlow
 consoleTabBtn.Font = Enum.Font.GothamBold
@@ -561,6 +589,124 @@ extraPage.CanvasSize = UDim2.new(0, 0, 0, 490)
 extraPage.Visible = false
 extraPage.ZIndex = 31
 extraPage.Parent = mainFrame
+
+-- Страница Ключ (доступна только по коду 18958503)
+local keyPage = Instance.new("Frame")
+keyPage.Size = UDim2.new(1, -16, 1, -176)
+keyPage.Position = UDim2.new(0, 8, 0, 90)
+keyPage.BackgroundColor3 = THEME.card
+keyPage.BorderSizePixel = 0
+keyPage.Visible = false
+keyPage.ZIndex = 31
+keyPage.Parent = mainFrame
+roundCorner(keyPage, 11)
+addStroke(keyPage, THEME.gold, 1, 0.55)
+
+local keyPageTitle = Instance.new("TextLabel")
+keyPageTitle.Size = UDim2.new(1, -16, 0, 26)
+keyPageTitle.Position = UDim2.fromOffset(8, 8)
+keyPageTitle.BackgroundTransparency = 1
+keyPageTitle.Text = "Выдача временных ключей (только 18958503)"
+keyPageTitle.TextColor3 = THEME.gold
+keyPageTitle.Font = Enum.Font.GothamBold
+keyPageTitle.TextSize = 12
+keyPageTitle.TextXAlignment = Enum.TextXAlignment.Left
+keyPageTitle.ZIndex = 32
+keyPageTitle.Parent = keyPage
+
+local keyCodeInput = Instance.new("TextBox")
+keyCodeInput.Size = UDim2.new(1, -116, 0, 36)
+keyCodeInput.Position = UDim2.fromOffset(8, 38)
+keyCodeInput.BackgroundColor3 = THEME.bgBottom
+keyCodeInput.TextColor3 = THEME.text
+keyCodeInput.PlaceholderText = "Код (пусто = авто)"
+keyCodeInput.PlaceholderColor3 = THEME.muted
+keyCodeInput.Text = ""
+keyCodeInput.ClearTextOnFocus = false
+keyCodeInput.Font = Enum.Font.GothamBold
+keyCodeInput.TextSize = 12
+keyCodeInput.ZIndex = 32
+keyCodeInput.Parent = keyPage
+roundCorner(keyCodeInput, 8)
+
+local genKeyBtn = Instance.new("TextButton")
+genKeyBtn.Size = UDim2.fromOffset(102, 36)
+genKeyBtn.Position = UDim2.new(1, -110, 0, 38)
+genKeyBtn.BackgroundColor3 = THEME.cardAlt
+genKeyBtn.TextColor3 = THEME.text
+genKeyBtn.Font = Enum.Font.GothamBold
+genKeyBtn.TextSize = 11
+genKeyBtn.Text = "Сгенерировать"
+genKeyBtn.ZIndex = 32
+genKeyBtn.Parent = keyPage
+roundCorner(genKeyBtn, 8)
+
+local keyDaysInput = Instance.new("TextBox")
+keyDaysInput.Size = UDim2.new(0.42, -10, 0, 36)
+keyDaysInput.Position = UDim2.fromOffset(8, 82)
+keyDaysInput.BackgroundColor3 = THEME.bgBottom
+keyDaysInput.TextColor3 = THEME.text
+keyDaysInput.PlaceholderText = "Дней (напр. 7)"
+keyDaysInput.PlaceholderColor3 = THEME.muted
+keyDaysInput.Text = "7"
+keyDaysInput.ClearTextOnFocus = false
+keyDaysInput.Font = Enum.Font.GothamBold
+keyDaysInput.TextSize = 12
+keyDaysInput.ZIndex = 32
+keyDaysInput.Parent = keyPage
+roundCorner(keyDaysInput, 8)
+
+local issueKeyBtn = Instance.new("TextButton")
+issueKeyBtn.Size = UDim2.new(0.34, -4, 0, 36)
+issueKeyBtn.Position = UDim2.new(0.42, 0, 0, 82)
+issueKeyBtn.BackgroundColor3 = THEME.emerald
+issueKeyBtn.TextColor3 = THEME.text
+issueKeyBtn.Font = Enum.Font.GothamBold
+issueKeyBtn.TextSize = 12
+issueKeyBtn.Text = "Выдать ключ"
+issueKeyBtn.ZIndex = 32
+issueKeyBtn.Parent = keyPage
+roundCorner(issueKeyBtn, 8)
+
+local revokeKeysBtn = Instance.new("TextButton")
+revokeKeysBtn.Size = UDim2.new(0.24, -10, 0, 36)
+revokeKeysBtn.Position = UDim2.new(0.76, 2, 0, 82)
+revokeKeysBtn.BackgroundColor3 = THEME.danger
+revokeKeysBtn.TextColor3 = THEME.text
+revokeKeysBtn.Font = Enum.Font.GothamBold
+revokeKeysBtn.TextSize = 11
+revokeKeysBtn.Text = "Отозвать"
+revokeKeysBtn.ZIndex = 32
+revokeKeysBtn.Parent = keyPage
+roundCorner(revokeKeysBtn, 8)
+
+local keyListScroll = Instance.new("ScrollingFrame")
+keyListScroll.Size = UDim2.new(1, -16, 1, -134)
+keyListScroll.Position = UDim2.fromOffset(8, 126)
+keyListScroll.BackgroundColor3 = THEME.bgBottom
+keyListScroll.BorderSizePixel = 0
+keyListScroll.ScrollBarThickness = 5
+keyListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+keyListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+keyListScroll.ZIndex = 32
+keyListScroll.Parent = keyPage
+roundCorner(keyListScroll, 9)
+
+local keyListText = Instance.new("TextLabel")
+keyListText.Size = UDim2.new(1, -12, 0, 0)
+keyListText.Position = UDim2.fromOffset(6, 6)
+keyListText.BackgroundTransparency = 1
+keyListText.AutomaticSize = Enum.AutomaticSize.Y
+keyListText.TextWrapped = true
+keyListText.RichText = false
+keyListText.TextXAlignment = Enum.TextXAlignment.Left
+keyListText.TextYAlignment = Enum.TextYAlignment.Top
+keyListText.Font = Enum.Font.Code
+keyListText.TextSize = 11
+keyListText.TextColor3 = THEME.text
+keyListText.Text = "Активных временных ключей нет."
+keyListText.ZIndex = 33
+keyListText.Parent = keyListScroll
 
 -- Страница Консоль (мир/сервер/смерти/функции)
 local consolePage = Instance.new("Frame")
@@ -960,7 +1106,7 @@ cheatNote.TextXAlignment = Enum.TextXAlignment.Left
 cheatNote.ZIndex = 42
 cheatNote.Parent = cheatFrame
 
--- Вспомогательные функции + Консоль
+-- Вспомогательные функции + Консоль + Ключи
 local function pushConsole(tag: string, msg: string)
 	local stamp = os.date("%H:%M:%S")
 	local line = string.format("[%s][%s] %s", stamp, tag, msg)
@@ -1028,6 +1174,80 @@ local function flushConsoleUi(force: boolean?)
 	else
 		consoleText.Text = table.concat(state.consoleLogs, "\n")
 	end
+end
+
+local function generateTempCode(): string
+	local chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	local out = {}
+	for i = 1, 10 do
+		local idx = math.random(1, #chars)
+		out[i] = string.sub(chars, idx, idx)
+	end
+	return "TMP-" .. table.concat(out)
+end
+
+local function isValidTempKey(code: string): (boolean, string?)
+	local h = hashKey(code)
+	local rec = state.tempKeys[h]
+	if not rec then return false, nil end
+	if os.time() > rec.expiresAt then
+		state.tempKeys[h] = nil
+		return false, nil
+	end
+	return true, rec.label
+end
+
+local function refreshKeyListUi()
+	if not state.isMasterAdmin then
+		keyListText.Text = "Доступно только главному администратору."
+		return
+	end
+	local now = os.time()
+	local lines = {}
+	for h, rec in pairs(state.tempKeys) do
+		if now > rec.expiresAt then
+			state.tempKeys[h] = nil
+		else
+			table.insert(lines, string.format("#%d -> %s", h, rec.label))
+		end
+	end
+	table.sort(lines)
+	keyListText.Text = (#lines > 0) and table.concat(lines, "\n") or "Активных временных ключей нет."
+end
+
+local function issueTempKey(rawCode: string, daysText: string)
+	if not state.isMasterAdmin then
+		pushConsole("SECURITY", "Попытка выдать временный ключ без прав главного админа")
+		statusLbl.Text = "Ошибка: выдавать ключи может только 18958503"
+		return
+	end
+	local code = string.gsub(rawCode, "%s+", "")
+	if code == "" then
+		code = generateTempCode()
+	end
+	local days = tonumber(daysText) or 1
+	days = math.clamp(math.floor(days), 1, 3650)
+
+	local h = hashKey(code)
+	local expiresAt = os.time() + (days * 86400)
+	local label = string.format("до %s (%dд)", os.date("%d.%m %H:%M", expiresAt), days)
+	state.tempKeys[h] = { expiresAt = expiresAt, label = label }
+
+	copyToClipboard(string.format("KEY=%s | DAYS=%d", code, days))
+	pushConsole("KEY", string.format("Выдан временный ключ на %d дн. (#%d)", days, h))
+	statusLbl.Text = string.format("Ключ выдан на %d дн. (скопирован)", days)
+	refreshKeyListUi()
+end
+
+local function revokeAllTempKeys()
+	if not state.isMasterAdmin then
+		pushConsole("SECURITY", "Попытка отозвать ключи без прав главного админа")
+		return
+	end
+	table.clear(state.tempKeys)
+	pushConsole("KEY", "Все временные ключи отозваны")
+	statusLbl.Text = "Все временные ключи отозваны"
+	refreshKeyListUi()
 end
 
 local function clearAllEsp()
@@ -1946,7 +2166,7 @@ extraNote.TextColor3 = THEME.text
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • После активации кода рядом с «Доп.» открывается «Консоль».\n  • Консоль пишет смерти, роли, дроп оружия, читеров и активные функции.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
+extraNote.Text = "  • Временный ключ открывает «Доп.» и «Консоль».\n  • Вкладка «Ключ» и выдача ключей доступны только по коду 18958503.\n  • Временные ключи хранятся по хэшу и проверяют срок годности."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1967,26 +2187,54 @@ expandBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Вкладки и код админ-панели
+-- Вкладки и разграничение ролей
 local function layoutTabs()
-	if state.elevated then
+	if state.isMasterAdmin then
+		mainTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
+		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+
+		extraTabBtn.Visible = true
+		extraTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
+		extraTabBtn.Position = UDim2.new(0.25, 1, 0, 3)
+
+		keyTabBtn.Visible = true
+		keyTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
+		keyTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+
+		consoleTabBtn.Visible = true
+		consoleTabBtn.Size = UDim2.new(0.25, -3, 1, -6)
+		consoleTabBtn.Position = UDim2.new(0.75, 0, 0, 3)
+	elseif state.elevated then
 		mainTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
 		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+
+		extraTabBtn.Visible = true
 		extraTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
 		extraTabBtn.Position = UDim2.new(0.333, 1, 0, 3)
+
+		keyTabBtn.Visible = false
+
 		consoleTabBtn.Visible = true
 		consoleTabBtn.Size = UDim2.new(0.333, -2, 1, -6)
 		consoleTabBtn.Position = UDim2.new(0.666, 0, 0, 3)
 	else
 		mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
 		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+
+		extraTabBtn.Visible = true
 		extraTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
 		extraTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+
+		keyTabBtn.Visible = false
 		consoleTabBtn.Visible = false
 	end
 end
 
-local function switchTab(tab: "main" | "extra" | "console")
+local function switchTab(tab: "main" | "extra" | "key" | "console")
+	if tab == "key" and not state.isMasterAdmin then
+		statusLbl.Text = "Вкладка «Ключ» доступна только по коду 18958503"
+		tab = state.elevated and "console" or "main"
+	end
 	if (tab == "extra" or tab == "console") and not state.elevated then
 		adminKeyFrame.Visible = true
 		adminKeyStatus.Text = "Введите код доступа"
@@ -1994,40 +2242,77 @@ local function switchTab(tab: "main" | "extra" | "console")
 		statusLbl.Text = "Админ-панель закрыта: введите код"
 		return
 	end
+
 	state.activeTab = tab
 	mainPage.Visible = (tab == "main")
 	extraPage.Visible = (tab == "extra")
+	keyPage.Visible = (tab == "key") and state.isMasterAdmin
 	consolePage.Visible = (tab == "console")
 
 	mainTabBtn.BackgroundColor3 = (tab == "main") and THEME.blue or THEME.cardAlt
 	extraTabBtn.BackgroundColor3 = (tab == "extra") and THEME.gold or THEME.cardAlt
+	keyTabBtn.BackgroundColor3 = (tab == "key") and THEME.gold or THEME.cardAlt
 	consoleTabBtn.BackgroundColor3 = (tab == "console") and THEME.emerald or THEME.cardAlt
 
 	if tab == "console" then
 		flushConsoleUi(true)
+	elseif tab == "key" then
+		refreshKeyListUi()
 	end
 end
 
 local function submitAdminKey(raw: string)
 	local code = string.gsub(raw, "%s+", "")
-	if code == MASTER_KEY then
+
+	if code == MASTER_ADMIN_CODE then
+		state.isMasterAdmin = true
 		state.elevated = true
 		adminKeyFrame.Visible = false
-		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • PRO (PC)" or "MM2 Dark HUD • PRO"
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • MASTER (PC)" or "MM2 Dark HUD • MASTER"
 		extraTabBtn.Text = "Доп. ★"
 		layoutTabs()
-		pushConsole("ADMIN", "Админ-панель и Консоль активированы")
+		pushConsole("ADMIN", "Вход главного администратора (18958503)")
+		switchTab("key")
+		statusLbl.Text = "Статус: главный админ (выдача ключей доступна)"
+		return
+	end
+
+	local okTemp, label = isValidTempKey(code)
+	if okTemp then
+		state.isMasterAdmin = false
+		state.elevated = true
+		adminKeyFrame.Visible = false
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • TEMP (PC)" or "MM2 Dark HUD • TEMP"
+		extraTabBtn.Text = "Доп. ★"
+		layoutTabs()
+		pushConsole("KEY", "Вход по временному ключу: " .. tostring(label))
 		switchTab("console")
-		statusLbl.Text = "Статус: админ-панель и консоль открыты"
+		statusLbl.Text = "Статус: временный доступ (" .. tostring(label) .. ")"
 	else
-		adminKeyStatus.Text = "Неверный код"
+		adminKeyStatus.Text = "Неверный или истёкший код"
 		adminKeyStroke.Color = THEME.danger
 	end
 end
 
 mainTabBtn.MouseButton1Click:Connect(function() switchTab("main") end)
 extraTabBtn.MouseButton1Click:Connect(function() switchTab("extra") end)
+keyTabBtn.MouseButton1Click:Connect(function() switchTab("key") end)
 consoleTabBtn.MouseButton1Click:Connect(function() switchTab("console") end)
+
+genKeyBtn.MouseButton1Click:Connect(function()
+	if not state.isMasterAdmin then return end
+	keyCodeInput.Text = generateTempCode()
+end)
+
+issueKeyBtn.MouseButton1Click:Connect(function()
+	if not state.isMasterAdmin then return end
+	issueTempKey(keyCodeInput.Text, keyDaysInput.Text)
+end)
+
+revokeKeysBtn.MouseButton1Click:Connect(function()
+	if not state.isMasterAdmin then return end
+	revokeAllTempKeys()
+end)
 
 clearConsoleBtn.MouseButton1Click:Connect(function()
 	table.clear(state.consoleLogs)
