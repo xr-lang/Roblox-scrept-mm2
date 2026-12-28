@@ -76,6 +76,7 @@ local CFG = {
 	AutoRoleHuntEnabled = false,
 	HardModeEnabled = false,
 	KnifeReachEnabled = false,
+	InvisibleEnabled = false,
 	FlyEnabled = false,
 	FreeCamEnabled = false,
 	NoclipEnabled = false,
@@ -174,6 +175,8 @@ local state = {
 	savedMaterial = {} :: { [BasePart]: Enum.Material },
 	savedKnifeSizes = {} :: { [BasePart]: Vector3 },
 	savedKnifeTransp = {} :: { [BasePart]: number },
+	savedVisibilityParts = {} :: { [Instance]: number },
+	savedHumanoidDisplay = nil :: { nameDist: number, healthDist: number, hum: Humanoid }?,
 	ignoredCoins = {} :: { [BasePart]: number },
 	espHighlights = {} :: { [Player]: Highlight },
 	cheatBillboards = {} :: { [Player]: BillboardGui },
@@ -573,7 +576,7 @@ mainPage.BackgroundTransparency = 1
 mainPage.BorderSizePixel = 0
 mainPage.ScrollBarThickness = 5
 mainPage.ScrollBarImageColor3 = THEME.blue
-mainPage.CanvasSize = UDim2.new(0, 0, 0, 906)
+mainPage.CanvasSize = UDim2.new(0, 0, 0, 956)
 mainPage.ZIndex = 31
 mainPage.Parent = mainFrame
 
@@ -1157,6 +1160,7 @@ local function flushConsoleUi(force: boolean?)
 	if CFG.AutoRoleHuntEnabled then table.insert(activeFuncs, "Hunt") end
 	if CFG.HardModeEnabled then table.insert(activeFuncs, "HardMode") end
 	if CFG.KnifeReachEnabled then table.insert(activeFuncs, "Reach") end
+	if CFG.InvisibleEnabled then table.insert(activeFuncs, "Invis") end
 	if CFG.FlyEnabled then table.insert(activeFuncs, "Fly") end
 	if CFG.FreeCamEnabled then table.insert(activeFuncs, "FreeCam") end
 	if CFG.NoclipEnabled then table.insert(activeFuncs, "Noclip") end
@@ -1272,6 +1276,63 @@ local function detectPlayerRole(plr: Player): string
 		return nil
 	end
 	return checkContainer(char) or checkContainer(bp) or "Innocent"
+end
+
+local function restoreInvisibility()
+	for inst, origTransp in pairs(state.savedVisibilityParts) do
+		if inst and inst.Parent then
+			pcall(function()
+				if inst:IsA("BasePart") or inst:IsA("Decal") then
+					inst.LocalTransparencyModifier = origTransp
+				end
+			end)
+		end
+	end
+	table.clear(state.savedVisibilityParts)
+
+	local savedHum = state.savedHumanoidDisplay
+	if savedHum and savedHum.hum and savedHum.hum.Parent then
+		pcall(function()
+			savedHum.hum.NameDisplayDistance = savedHum.nameDist
+			savedHum.hum.HealthDisplayDistance = savedHum.healthDist
+		end)
+	end
+	state.savedHumanoidDisplay = nil
+end
+
+local function applyInvisibility(char: Model?, enabled: boolean)
+	if not enabled then
+		restoreInvisibility()
+		return
+	end
+	if not char then return end
+
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum and state.savedHumanoidDisplay == nil then
+		state.savedHumanoidDisplay = {
+			hum = hum,
+			nameDist = hum.NameDisplayDistance,
+			healthDist = hum.HealthDisplayDistance,
+		}
+		pcall(function()
+			hum.NameDisplayDistance = Enum.HumanoidDisplayDistanceType.None
+			hum.HealthDisplayDistance = Enum.HumanoidDisplayDistanceType.None
+		end)
+	end
+
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
+			if state.savedVisibilityParts[desc] == nil then
+				state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier
+			end
+			pcall(function() desc.LocalTransparencyModifier = 1 end)
+		elseif desc:IsA("Decal") then
+			if state.savedVisibilityParts[desc] == nil then
+				state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier
+			end
+			pcall(function() desc.LocalTransparencyModifier = 1 end)
+		end
+	end
 end
 
 local function restoreKnifeReach()
@@ -1906,28 +1967,34 @@ makeToggle(mainPage, 150, "Авто-охота (Шериф/Убийца)", funct
 	if v then CFG.HardFarmTpEnabled = false; CFG.HardModeEnabled = false end
 end)
 
-makeToggle(mainPage, 200, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
+makeToggle(mainPage, 200, "Невидимость", function() return CFG.InvisibleEnabled end, function(v)
+	CFG.InvisibleEnabled = v
+	applyInvisibility(localPlayer.Character, v)
+	statusLbl.Text = v and "Статус: невидимость ВКЛ (локально)" or "Статус: невидимость ВЫКЛ"
+end)
+
+makeToggle(mainPage, 250, "Полёт (Fly)", function() return CFG.FlyEnabled end, function(v)
 	CFG.FlyEnabled = v
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if hum then hum.PlatformStand = false end
 end)
 
-makeToggle(mainPage, 250, "Free Cam", function() return CFG.FreeCamEnabled end, function(v)
+makeToggle(mainPage, 300, "Free Cam", function() return CFG.FreeCamEnabled end, function(v)
 	setFreeCam(v)
 end)
 
-makeToggle(mainPage, 300, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
+makeToggle(mainPage, 350, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
 	CFG.NoclipEnabled = v
 	if not v then applyNoclip(localPlayer.Character, false) end
 end)
 
-makeToggle(mainPage, 350, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
+makeToggle(mainPage, 400, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
 	CFG.EspEnabled = v
 	state.lastEspClock = os.clock()
 	task.defer(refreshEsp)
 end)
 
-makeToggle(mainPage, 400, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
+makeToggle(mainPage, 450, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
 	CFG.FovAimEnabled = v
 	fovCircle.Visible = v and not CFG.PanicHideEnabled
 	if not v then
@@ -1936,7 +2003,7 @@ makeToggle(mainPage, 400, "FOV Автоприцел", function() return CFG.FovA
 	end
 end)
 
-makeToggle(mainPage, 450, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
+makeToggle(mainPage, 500, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
 	CFG.CheaterScanEnabled = v
 	cheatFrame.Visible = v
 	if v then
@@ -1948,14 +2015,14 @@ makeToggle(mainPage, 450, "Поиск читеров", function() return CFG.Che
 	end)
 end)
 
-makeToggle(mainPage, 500, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
+makeToggle(mainPage, 550, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
 	CFG.AntiAfkEnabled = v
 	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
 end)
 
 local gunTpBtn = Instance.new("TextButton")
 gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
-gunTpBtn.Position = UDim2.new(0, 0, 0, 550)
+gunTpBtn.Position = UDim2.new(0, 0, 0, 600)
 gunTpBtn.BackgroundColor3 = THEME.blue
 gunTpBtn.TextColor3 = THEME.text
 gunTpBtn.Font = Enum.Font.GothamBold
@@ -1967,7 +2034,7 @@ roundCorner(gunTpBtn, 11)
 
 local fireBtn = Instance.new("TextButton")
 fireBtn.Size = UDim2.new(1, -4, 0, 42)
-fireBtn.Position = UDim2.new(0, 0, 0, 600)
+fireBtn.Position = UDim2.new(0, 0, 0, 650)
 fireBtn.BackgroundColor3 = THEME.gold
 fireBtn.TextColor3 = THEME.bg
 fireBtn.Font = Enum.Font.GothamBold
@@ -1979,7 +2046,7 @@ roundCorner(fireBtn, 11)
 
 spectateBtn = Instance.new("TextButton")
 spectateBtn.Size = UDim2.new(1, -4, 0, 42)
-spectateBtn.Position = UDim2.new(0, 0, 0, 650)
+spectateBtn.Position = UDim2.new(0, 0, 0, 700)
 spectateBtn.TextColor3 = THEME.text
 spectateBtn.Font = Enum.Font.GothamBold
 spectateBtn.TextSize = 13
@@ -1990,7 +2057,7 @@ syncSpectateUi()
 
 local tpKillBtn = Instance.new("TextButton")
 tpKillBtn.Size = UDim2.new(1, -4, 0, 42)
-tpKillBtn.Position = UDim2.new(0, 0, 0, 700)
+tpKillBtn.Position = UDim2.new(0, 0, 0, 750)
 tpKillBtn.BackgroundColor3 = THEME.danger
 tpKillBtn.TextColor3 = THEME.text
 tpKillBtn.Font = Enum.Font.GothamBold
@@ -2002,7 +2069,7 @@ roundCorner(tpKillBtn, 11)
 
 local tpPlayerBtn = Instance.new("TextButton")
 tpPlayerBtn.Size = UDim2.new(1, -4, 0, 42)
-tpPlayerBtn.Position = UDim2.new(0, 0, 0, 750)
+tpPlayerBtn.Position = UDim2.new(0, 0, 0, 800)
 tpPlayerBtn.BackgroundColor3 = THEME.cardAlt
 tpPlayerBtn.TextColor3 = THEME.text
 tpPlayerBtn.Font = Enum.Font.GothamBold
@@ -2013,7 +2080,7 @@ tpPlayerBtn.Parent = mainPage
 roundCorner(tpPlayerBtn, 11)
 addStroke(tpPlayerBtn, THEME.blue, 1, 0.45)
 
-makeToggle(mainPage, 800, "Жёсткий режим", function() return CFG.HardModeEnabled end, function(v)
+makeToggle(mainPage, 850, "Жёсткий режим", function() return CFG.HardModeEnabled end, function(v)
 	CFG.HardModeEnabled = v
 	if v then
 		CFG.HardFarmTpEnabled = false
@@ -2025,7 +2092,7 @@ makeToggle(mainPage, 800, "Жёсткий режим", function() return CFG.Har
 	end
 end)
 
-makeToggle(mainPage, 850, "Увеличенный радиус ножа", function() return CFG.KnifeReachEnabled end, function(v)
+makeToggle(mainPage, 900, "Увеличенный радиус ножа", function() return CFG.KnifeReachEnabled end, function(v)
 	CFG.KnifeReachEnabled = v
 	state.lastReachClock = 0
 	updateKnifeReach()
@@ -2804,7 +2871,12 @@ end
 RunService.Stepped:Connect(function()
 	if not state.unlocked then return end
 	local char = localPlayer.Character
-	if char then applyNoclip(char, CFG.NoclipEnabled) end
+	if char then
+		applyNoclip(char, CFG.NoclipEnabled)
+		if CFG.InvisibleEnabled then
+			applyInvisibility(char, true)
+		end
+	end
 end)
 
 RunService.RenderStepped:Connect(function(dt: number)
@@ -3125,6 +3197,7 @@ end)
 
 localPlayer.CharacterAdded:Connect(function(char)
 	restoreKnifeReach()
+	restoreInvisibility()
 	state.cachedGun = nil
 	table.clear(state.coinContainers)
 	state.lastCoinContainersClock = 0
@@ -3153,6 +3226,7 @@ localPlayer.CharacterAdded:Connect(function(char)
 	state.noclipActive = false
 	local root = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	if root then state.spawnAnchor = root.Position end
+	if CFG.InvisibleEnabled then task.defer(function() applyInvisibility(char, true) end) end
 	if CFG.EspEnabled then task.defer(refreshEsp) end
 	if CFG.KnifeReachEnabled then task.defer(updateKnifeReach) end
 end)
