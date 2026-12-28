@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + DARK HUD UI + PC ANTI-FREEZE                --
+--  MM2 | MOBILE SUITE + DARK HUD UI + CONSOLE + PC ANTI-FREEZE      --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -118,7 +118,7 @@ local state = {
 	unlocked = true,
 	elevated = false,
 	maximized = false,
-	activeTab = "main" :: "main" | "extra",
+	activeTab = "main" :: "main" | "extra" | "console",
 	espRefreshing = false,
 	shakeUntil = 0,
 	flashUntil = 0,
@@ -174,6 +174,13 @@ local state = {
 
 	playerSamples = {} :: { [Player]: { pos: Vector3, time: number, airTime: number, noclipHits: number } },
 	flagged = {} :: { [Player]: { reasons: { [string]: number } } },
+
+	consoleLogs = {} :: { string },
+	consoleDirty = false,
+	lastConsoleRender = 0,
+	deathLogged = {} :: { [Player]: number },
+	charConns = {} :: { [Player]: RBXScriptConnection },
+	lastGunAnnouncedAt = 0,
 }
 
 local ROLE_COLORS = {
@@ -482,7 +489,7 @@ closeBtn.ZIndex = 33
 closeBtn.Parent = header
 roundCorner(closeBtn, 8)
 
--- Вкладки
+-- Вкладки (после активации админ-панели «Доп.» появляется «Консоль»)
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -16, 0, 34)
 tabBar.Position = UDim2.new(0, 8, 0, 50)
@@ -517,6 +524,19 @@ extraTabBtn.ZIndex = 32
 extraTabBtn.Parent = tabBar
 roundCorner(extraTabBtn, 8)
 
+local consoleTabBtn = Instance.new("TextButton")
+consoleTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
+consoleTabBtn.Position = UDim2.new(0.666, 2, 0, 3)
+consoleTabBtn.BackgroundColor3 = THEME.cardAlt
+consoleTabBtn.TextColor3 = THEME.emeraldGlow
+consoleTabBtn.Font = Enum.Font.GothamBold
+consoleTabBtn.TextSize = 12
+consoleTabBtn.Text = "Консоль"
+consoleTabBtn.Visible = false
+consoleTabBtn.ZIndex = 32
+consoleTabBtn.Parent = tabBar
+roundCorner(consoleTabBtn, 8)
+
 -- Страница Главная
 local mainPage = Instance.new("ScrollingFrame")
 mainPage.Size = UDim2.new(1, -16, 1, -176)
@@ -541,6 +561,88 @@ extraPage.CanvasSize = UDim2.new(0, 0, 0, 490)
 extraPage.Visible = false
 extraPage.ZIndex = 31
 extraPage.Parent = mainFrame
+
+-- Страница Консоль (мир/сервер/смерти/функции)
+local consolePage = Instance.new("Frame")
+consolePage.Size = UDim2.new(1, -16, 1, -176)
+consolePage.Position = UDim2.new(0, 8, 0, 90)
+consolePage.BackgroundColor3 = THEME.card
+consolePage.BorderSizePixel = 0
+consolePage.Visible = false
+consolePage.ZIndex = 31
+consolePage.Parent = mainFrame
+roundCorner(consolePage, 11)
+addStroke(consolePage, THEME.emerald, 1, 0.55)
+
+local consoleTopBar = Instance.new("Frame")
+consoleTopBar.Size = UDim2.new(1, -12, 0, 32)
+consoleTopBar.Position = UDim2.fromOffset(6, 6)
+consoleTopBar.BackgroundTransparency = 1
+consoleTopBar.ZIndex = 32
+consoleTopBar.Parent = consolePage
+
+local consoleSummaryLbl = Instance.new("TextLabel")
+consoleSummaryLbl.Size = UDim2.new(1, -168, 1, 0)
+consoleSummaryLbl.BackgroundTransparency = 1
+consoleSummaryLbl.Text = "Сервер: 0 игроков"
+consoleSummaryLbl.TextColor3 = THEME.emeraldGlow
+consoleSummaryLbl.Font = Enum.Font.GothamBold
+consoleSummaryLbl.TextSize = 11
+consoleSummaryLbl.TextXAlignment = Enum.TextXAlignment.Left
+consoleSummaryLbl.ZIndex = 33
+consoleSummaryLbl.Parent = consoleTopBar
+
+local copyConsoleBtn = Instance.new("TextButton")
+copyConsoleBtn.Size = UDim2.fromOffset(78, 28)
+copyConsoleBtn.Position = UDim2.new(1, -162, 0, 2)
+copyConsoleBtn.BackgroundColor3 = THEME.blue
+copyConsoleBtn.TextColor3 = THEME.text
+copyConsoleBtn.Font = Enum.Font.GothamBold
+copyConsoleBtn.TextSize = 11
+copyConsoleBtn.Text = "Копировать"
+copyConsoleBtn.ZIndex = 33
+copyConsoleBtn.Parent = consoleTopBar
+roundCorner(copyConsoleBtn, 7)
+
+local clearConsoleBtn = Instance.new("TextButton")
+clearConsoleBtn.Size = UDim2.fromOffset(78, 28)
+clearConsoleBtn.Position = UDim2.new(1, -78, 0, 2)
+clearConsoleBtn.BackgroundColor3 = THEME.cardAlt
+clearConsoleBtn.TextColor3 = THEME.text
+clearConsoleBtn.Font = Enum.Font.GothamBold
+clearConsoleBtn.TextSize = 11
+clearConsoleBtn.Text = "Очистить"
+clearConsoleBtn.ZIndex = 33
+clearConsoleBtn.Parent = consoleTopBar
+roundCorner(clearConsoleBtn, 7)
+
+local consoleScroll = Instance.new("ScrollingFrame")
+consoleScroll.Size = UDim2.new(1, -12, 1, -46)
+consoleScroll.Position = UDim2.fromOffset(6, 42)
+consoleScroll.BackgroundColor3 = THEME.bgBottom
+consoleScroll.BorderSizePixel = 0
+consoleScroll.ScrollBarThickness = 5
+consoleScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+consoleScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+consoleScroll.ZIndex = 32
+consoleScroll.Parent = consolePage
+roundCorner(consoleScroll, 9)
+
+local consoleText = Instance.new("TextLabel")
+consoleText.Size = UDim2.new(1, -12, 0, 0)
+consoleText.Position = UDim2.fromOffset(6, 6)
+consoleText.BackgroundTransparency = 1
+consoleText.AutomaticSize = Enum.AutomaticSize.Y
+consoleText.TextWrapped = true
+consoleText.RichText = false
+consoleText.TextXAlignment = Enum.TextXAlignment.Left
+consoleText.TextYAlignment = Enum.TextYAlignment.Top
+consoleText.Font = Enum.Font.Code
+consoleText.TextSize = 11
+consoleText.TextColor3 = THEME.text
+consoleText.Text = "[console] Ожидание событий..."
+consoleText.ZIndex = 33
+consoleText.Parent = consoleScroll
 
 -- Нижняя карточка статуса
 local statsCard = Instance.new("Frame")
@@ -858,7 +960,76 @@ cheatNote.TextXAlignment = Enum.TextXAlignment.Left
 cheatNote.ZIndex = 42
 cheatNote.Parent = cheatFrame
 
--- Вспомогательные функции
+-- Вспомогательные функции + Консоль
+local function pushConsole(tag: string, msg: string)
+	local stamp = os.date("%H:%M:%S")
+	local line = string.format("[%s][%s] %s", stamp, tag, msg)
+	table.insert(state.consoleLogs, line)
+	if #state.consoleLogs > 140 then
+		table.remove(state.consoleLogs, 1)
+	end
+	state.consoleDirty = true
+end
+
+local function flushConsoleUi(force: boolean?)
+	if not state.elevated then return end
+	local now = os.clock()
+	if not force and (not state.consoleDirty or (now - state.lastConsoleRender) < 0.25) then
+		return
+	end
+	state.lastConsoleRender = now
+	state.consoleDirty = false
+
+	local alive, murderers, sheriffs = 0, 0, 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if char and hum and hum.Health > 0 then
+			alive += 1
+		end
+		local role = "Innocent"
+		local bp = plr:FindFirstChildOfClass("Backpack")
+		local function scan(c: Instance?)
+			if not c then return end
+			for _, it in ipairs(c:GetChildren()) do
+				if it:IsA("Tool") then
+					local low = string.lower(it.Name)
+					if string.find(low, "knife", 1, true) then role = "Murderer" end
+					if string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then role = "Sheriff" end
+				end
+			end
+		end
+		scan(char)
+		scan(bp)
+		if role == "Murderer" then murderers += 1 end
+		if role == "Sheriff" then sheriffs += 1 end
+	end
+
+	local activeFuncs = {}
+	if CFG.AutoFarm then table.insert(activeFuncs, "Farm") end
+	if CFG.HardFarmTpEnabled then table.insert(activeFuncs, "HardFarm") end
+	if CFG.AutoRoleHuntEnabled then table.insert(activeFuncs, "Hunt") end
+	if CFG.HardModeEnabled then table.insert(activeFuncs, "HardMode") end
+	if CFG.KnifeReachEnabled then table.insert(activeFuncs, "Reach") end
+	if CFG.FlyEnabled then table.insert(activeFuncs, "Fly") end
+	if CFG.FreeCamEnabled then table.insert(activeFuncs, "FreeCam") end
+	if CFG.NoclipEnabled then table.insert(activeFuncs, "Noclip") end
+	if CFG.EspEnabled then table.insert(activeFuncs, "ESP") end
+	if CFG.FovAimEnabled then table.insert(activeFuncs, "FOV") end
+	if CFG.CheaterScanEnabled then table.insert(activeFuncs, "AntiCheat") end
+	if CFG.AutoPickupGunEnabled then table.insert(activeFuncs, "AutoGun") end
+	if state.spectateMode == "players" then table.insert(activeFuncs, "Spec") end
+
+	local funcsText = #activeFuncs > 0 and table.concat(activeFuncs, ", ") or "нет"
+	consoleSummaryLbl.Text = string.format("Живых:%d/%d | Уб:%d Шер:%d | Актив: %s", alive, #Players:GetPlayers(), murderers, sheriffs, funcsText)
+
+	if #state.consoleLogs == 0 then
+		consoleText.Text = "[console] Лог пуст."
+	else
+		consoleText.Text = table.concat(state.consoleLogs, "\n")
+	end
+end
+
 local function clearAllEsp()
 	for plr, hl in pairs(state.espHighlights) do
 		if hl then pcall(function() hl:Destroy() end) end
@@ -1100,6 +1271,7 @@ local function setFreeCam(enabled: boolean)
 			root.AssemblyAngularVelocity = Vector3.zero
 		end
 		statusLbl.Text = "Free Cam: кнопки снизу или WASD/E/Q"
+		pushConsole("FUNC", "Free Cam -> ВКЛ")
 	else
 		if root then
 			root.Anchored = false
@@ -1119,6 +1291,7 @@ local function setFreeCam(enabled: boolean)
 		end
 		state.freeCamSavedCamType = nil
 		statusLbl.Text = "Free Cam выключен"
+		pushConsole("FUNC", "Free Cam -> ВЫКЛ")
 	end
 end
 
@@ -1140,6 +1313,7 @@ local function stepSpectate(delta: number)
 	state.spectateTarget = pool[nextIdx]
 	applyCameraToPlayer(state.spectateTarget)
 	syncSpectateUi()
+	pushConsole("SPEC", string.format("Камера -> %s (%s)", state.spectateTarget.Name, ROLE_LABELS_RU[detectPlayerRole(state.spectateTarget)] or "?"))
 end
 
 local function toggleSpectate()
@@ -1149,6 +1323,7 @@ local function toggleSpectate()
 		applyCameraToPlayer(nil)
 		syncSpectateUi()
 		statusLbl.Text = "Слежка выключена"
+		pushConsole("SPEC", "Слежка выключена")
 		return
 	end
 
@@ -1182,6 +1357,7 @@ local function teleportToPlayer(plr: Player)
 	myRoot.CFrame = CFrame.lookAt(dest, targetRoot.Position)
 	local roleRu = ROLE_LABELS_RU[detectPlayerRole(plr)] or "Игрок"
 	statusLbl.Text = string.format("ТП к игроку: %s (%s)", plr.Name, roleRu)
+	pushConsole("TP", string.format("Телепорт к %s [%s]", plr.Name, roleRu))
 end
 
 local function refreshTpPlayerList()
@@ -1479,6 +1655,7 @@ local function makeToggle(parent: GuiObject, y: number, text: string, getter: ()
 		if not state.unlocked then return end
 		local nextVal = not getter()
 		paintState(nextVal)
+		pushConsole("FUNC", string.format("%s -> %s", text, nextVal and "ВКЛ" or "ВЫКЛ"))
 		task.defer(function()
 			onChange(nextVal)
 			for _, fn in ipairs(togglePainters) do fn() end
@@ -1656,6 +1833,7 @@ specExitBtn.MouseButton1Click:Connect(function()
 	applyCameraToPlayer(nil)
 	syncSpectateUi()
 	statusLbl.Text = "Слежка выключена"
+	pushConsole("SPEC", "Слежка выключена")
 end)
 
 tpPlayerBtn.MouseButton1Click:Connect(function()
@@ -1739,6 +1917,7 @@ shakeBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
 	state.shakeUntil = os.clock() + 1.5
 	statusLbl.Text = "Тест: локальная тряска камеры"
+	pushConsole("TEST", "Тряска камеры 1.5с")
 end)
 
 local flashBtn = Instance.new("TextButton")
@@ -1756,6 +1935,7 @@ flashBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
 	state.flashUntil = os.clock() + 0.45
 	statusLbl.Text = "Тест: локальная вспышка"
+	pushConsole("TEST", "Вспышка экрана 0.45с")
 end)
 
 local extraNote = Instance.new("TextLabel")
@@ -1766,7 +1946,7 @@ extraNote.TextColor3 = THEME.text
 extraNote.Font = Enum.Font.Gotham
 extraNote.TextSize = 11
 extraNote.TextWrapped = true
-extraNote.Text = "  • Стиль: MM2 Dark HUD UI (#0E1119, #189A62, #F5C442, #3A76F5).\n  • Жёсткий режим: нож -> Шериф, пушка -> Убийца + ТП и атака.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
+extraNote.Text = "  • После активации кода рядом с «Доп.» открывается «Консоль».\n  • Консоль пишет смерти, роли, дроп оружия, читеров и активные функции.\n  • PC anti-freeze: кэш оружия и мягкие интервалы только на ПК."
 extraNote.TextXAlignment = Enum.TextXAlignment.Left
 extraNote.ZIndex = 32
 extraNote.Parent = extraPage
@@ -1788,8 +1968,26 @@ expandBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Вкладки и код админ-панели
-local function switchTab(tab: "main" | "extra")
-	if tab == "extra" and not state.elevated then
+local function layoutTabs()
+	if state.elevated then
+		mainTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
+		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		extraTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
+		extraTabBtn.Position = UDim2.new(0.333, 1, 0, 3)
+		consoleTabBtn.Visible = true
+		consoleTabBtn.Size = UDim2.new(0.333, -2, 1, -6)
+		consoleTabBtn.Position = UDim2.new(0.666, 0, 0, 3)
+	else
+		mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
+		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		extraTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
+		extraTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+		consoleTabBtn.Visible = false
+	end
+end
+
+local function switchTab(tab: "main" | "extra" | "console")
+	if (tab == "extra" or tab == "console") and not state.elevated then
 		adminKeyFrame.Visible = true
 		adminKeyStatus.Text = "Введите код доступа"
 		adminKeyStroke.Color = THEME.gold
@@ -1799,13 +1997,14 @@ local function switchTab(tab: "main" | "extra")
 	state.activeTab = tab
 	mainPage.Visible = (tab == "main")
 	extraPage.Visible = (tab == "extra")
+	consolePage.Visible = (tab == "console")
 
-	if tab == "main" then
-		mainTabBtn.BackgroundColor3 = THEME.blue
-		extraTabBtn.BackgroundColor3 = THEME.cardAlt
-	else
-		mainTabBtn.BackgroundColor3 = THEME.cardAlt
-		extraTabBtn.BackgroundColor3 = THEME.gold
+	mainTabBtn.BackgroundColor3 = (tab == "main") and THEME.blue or THEME.cardAlt
+	extraTabBtn.BackgroundColor3 = (tab == "extra") and THEME.gold or THEME.cardAlt
+	consoleTabBtn.BackgroundColor3 = (tab == "console") and THEME.emerald or THEME.cardAlt
+
+	if tab == "console" then
+		flushConsoleUi(true)
 	end
 end
 
@@ -1816,9 +2015,10 @@ local function submitAdminKey(raw: string)
 		adminKeyFrame.Visible = false
 		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • PRO (PC)" or "MM2 Dark HUD • PRO"
 		extraTabBtn.Text = "Доп. ★"
-		extraTabBtn.BackgroundColor3 = THEME.emerald
-		switchTab("extra")
-		statusLbl.Text = "Статус: админ-панель разблокирована"
+		layoutTabs()
+		pushConsole("ADMIN", "Админ-панель и Консоль активированы")
+		switchTab("console")
+		statusLbl.Text = "Статус: админ-панель и консоль открыты"
 	else
 		adminKeyStatus.Text = "Неверный код"
 		adminKeyStroke.Color = THEME.danger
@@ -1827,6 +2027,21 @@ end
 
 mainTabBtn.MouseButton1Click:Connect(function() switchTab("main") end)
 extraTabBtn.MouseButton1Click:Connect(function() switchTab("extra") end)
+consoleTabBtn.MouseButton1Click:Connect(function() switchTab("console") end)
+
+clearConsoleBtn.MouseButton1Click:Connect(function()
+	table.clear(state.consoleLogs)
+	flushConsoleUi(true)
+end)
+
+copyConsoleBtn.MouseButton1Click:Connect(function()
+	local dump = consoleSummaryLbl.Text .. "\n" .. table.concat(state.consoleLogs, "\n")
+	if copyToClipboard(dump) then
+		statusLbl.Text = "Лог консоли скопирован"
+	else
+		statusLbl.Text = "Буфер недоступен"
+	end
+end)
 
 adminKeyClose.MouseButton1Click:Connect(function() adminKeyFrame.Visible = false end)
 adminKeyBtn.MouseButton1Click:Connect(function() submitAdminKey(adminKeyInput.Text) end)
@@ -1846,6 +2061,44 @@ openBtn.MouseButton1Click:Connect(function()
 	mainFrame.Visible = true
 	cheatFrame.Visible = CFG.CheaterScanEnabled
 	openBtn.Visible = false
+end)
+
+-- Отслеживание смертей игроков для консоли
+local function hookPlayerDeath(plr: Player)
+	if state.charConns[plr] then
+		state.charConns[plr]:Disconnect()
+		state.charConns[plr] = nil
+	end
+	local function bindChar(char: Model)
+		local hum = char:WaitForChild("Humanoid", 10) :: Humanoid?
+		if not hum then return end
+		state.charConns[plr] = hum.Died:Connect(function()
+			local now = os.clock()
+			if (state.deathLogged[plr] or 0) + 2 > now then return end
+			state.deathLogged[plr] = now
+			local role = ROLE_LABELS_RU[detectPlayerRole(plr)] or "Игрок"
+			local killerTag = hum:FindFirstChild("creator")
+			local killerName = nil
+			if killerTag and killerTag:IsA("ObjectValue") and killerTag.Value and killerTag.Value:IsA("Player") then
+				killerName = killerTag.Value.Name
+			end
+			if killerName then
+				pushConsole("KILL", string.format("%s устранил %s [%s]", killerName, plr.Name, role))
+			else
+				pushConsole("DEAD", string.format("%s погиб [%s]", plr.Name, role))
+			end
+		end)
+	end
+	if plr.Character then bindChar(plr.Character) end
+	plr.CharacterAdded:Connect(bindChar)
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= localPlayer then hookPlayerDeath(plr) end
+end
+Players.PlayerAdded:Connect(function(plr)
+	pushConsole("JOIN", plr.Name .. " зашёл на сервер")
+	if plr ~= localPlayer then hookPlayerDeath(plr) end
 end)
 
 -- Обзор Free Cam мышью и свайпами
@@ -1887,6 +2140,7 @@ UserInputService.JumpRequest:Connect(function()
 end)
 
 local function flagPlayer(plr: Player, reason: string)
+	local isNew = not state.flagged[plr]
 	local rec = state.flagged[plr]
 	if not rec then
 		rec = { reasons = {} }
@@ -1894,6 +2148,9 @@ local function flagPlayer(plr: Player, reason: string)
 	end
 	rec.reasons[reason] = (rec.reasons[reason] or 0) + 1
 	updateCheatBillboard(plr)
+	if isNew then
+		pushConsole("CHEAT", string.format("Подозрение на %s (%s)", plr.Name, reason))
+	end
 end
 
 local function isPassableMapPart(inst: BasePart): boolean
@@ -2135,6 +2392,7 @@ local function tpAndKillTarget()
 
 	local label = enemyRole and (ROLE_LABELS_RU[enemyRole] or enemyRole) or "Игрок"
 	statusLbl.Text = string.format("ТП и атака (%s): %s", label, targetPlr.Name)
+	pushConsole("ATK", string.format("ТП+атака по %s [%s]", targetPlr.Name, label))
 end
 
 gunTpBtn.MouseButton1Click:Connect(function()
@@ -2152,6 +2410,7 @@ gunTpBtn.MouseButton1Click:Connect(function()
 	end
 	root.CFrame = gunPart.CFrame + Vector3.new(0, 2.5, 0)
 	statusLbl.Text = "Статус: безопасный ТП к оружию"
+	pushConsole("GUN", "Безопасный ТП к упавшему оружию")
 end)
 
 fireBtn.MouseButton1Click:Connect(function()
@@ -2273,6 +2532,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 		flashOverlay.BackgroundTransparency = 1
 	end
 
+	if state.elevated and state.activeTab == "console" then
+		flushConsoleUi(false)
+	end
+
 	local frameLag = IS_DESKTOP and (dt > 0.06)
 	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and not frameLag and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
 		state.lastEspClock = now
@@ -2375,9 +2638,15 @@ RunService.Heartbeat:Connect(function(dt: number)
 
 	if state.elevated and CFG.AutoGunAlertEnabled and (now - state.lastGunAlertClock) >= CFG.GunScanInterval then
 		state.lastGunAlertClock = now
-		if findDroppedGunPart(now, false) and (now - state.lastGunAlertMsgAt) >= 6 then
-			state.lastGunAlertMsgAt = now
-			statusLbl.Text = "Радар: револьвер упал на карту!"
+		if findDroppedGunPart(now, false) then
+			if (now - state.lastGunAnnouncedAt) >= 8 then
+				state.lastGunAnnouncedAt = now
+				pushConsole("GUN", "Револьвер упал на карту")
+			end
+			if (now - state.lastGunAlertMsgAt) >= 6 then
+				state.lastGunAlertMsgAt = now
+				statusLbl.Text = "Радар: револьвер упал на карту!"
+			end
 		end
 	end
 
@@ -2404,6 +2673,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 				root.CFrame = gunPart.CFrame + Vector3.new(0, 2.0, 0)
 				state.cachedGun = nil
 				statusLbl.Text = "Авто-подбор: оружие подобрано"
+				pushConsole("GUN", "Авто-подбор поднял оружие")
 			end
 		end
 	end
@@ -2552,11 +2822,14 @@ RunService.Heartbeat:Connect(function(dt: number)
 end)
 
 Players.PlayerRemoving:Connect(function(plr)
+	pushConsole("LEAVE", plr.Name .. " вышел с сервера")
+	if state.charConns[plr] then pcall(function() state.charConns[plr]:Disconnect() end) state.charConns[plr] = nil end
 	if state.espHighlights[plr] then pcall(function() state.espHighlights[plr]:Destroy() end) state.espHighlights[plr] = nil end
 	if state.cheatBillboards[plr] then pcall(function() state.cheatBillboards[plr]:Destroy() end) state.cheatBillboards[plr] = nil end
 	state.playerSamples[plr] = nil
 	state.flagged[plr] = nil
 	state.ignoredPlayers[plr] = nil
+	state.deathLogged[plr] = nil
 	if state.selectedSuspect == plr then state.selectedSuspect = nil end
 	if state.spectateTarget == plr and state.spectateMode == "players" then
 		stepSpectate(1)
