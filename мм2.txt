@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + DARK HUD UI + MINIMAP + OPTIMIZED ADMIN     --
+--  MM2 | MOBILE SUITE + DARK HUD UI + MINIMAP + FAST/MASTER ADMIN    --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
+local HttpService = game:GetService("HttpService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -41,7 +42,10 @@ if guiParent:FindFirstChild(GUI_NAME) then
 	pcall(function() guiParent[GUI_NAME]:Destroy() end)
 end
 
+-- Ключи доступа
 local MASTER_ADMIN_CODE = "18958503"
+local FAST_ADMIN_CODE = "mm2fast"
+local KEYS_FILE = "mm2_temp_keys.json"
 
 local function hashKey(s: string): number
 	local h = 2166136261
@@ -90,14 +94,16 @@ local CFG = {
 	LowGraphModeEnabled = false,
 	StrobeEspEnabled = false,
 
-	-- Оптимизированные функции вкладки «Админ»
+	-- Функции вкладки «Админ»
 	AntiKillerEnabled = false,
 	AntiKillerRadius = 22,
 	CoinEspEnabled = false,
 	AntiFlingEnabled = false,
 	RadarEnabled = false,
+	RadarShowLoot = true,
 	RadarRange = 130,
 	XrayEnabled = false,
+	StealthHudEnabled = false,
 
 	FlySpeed = 30,
 	ManualFlySpeed = 38,
@@ -138,6 +144,7 @@ local CFG = {
 local state = {
 	unlocked = true,
 	elevated = false,
+	isFastAdmin = false,
 	isMasterAdmin = false,
 	maximized = false,
 	activeTab = "main" :: "main" | "admin" | "key" | "console",
@@ -152,6 +159,10 @@ local state = {
 	lastAntiFlingClock = 0,
 	lastCoinCount = 0,
 	cachedCoins = {} :: { BasePart },
+
+	-- Защита от брутфорса кода
+	keyFailCount = 0,
+	keyCooldownUntil = 0,
 
 	spectateMode = "off" :: "off" | "players",
 	spectateTarget = nil :: Player?,
@@ -209,14 +220,17 @@ local state = {
 	playerSamples = {} :: { [Player]: { pos: Vector3, time: number, airTime: number, noclipHits: number } },
 	flagged = {} :: { [Player]: { reasons: { [string]: number } } },
 
-	consoleLogs = {} :: { string },
+	-- Консоль
+	consoleLogs = {} :: { { tag: string, msg: string, stamp: string, count: number } },
+	consoleFilter = "ALL",
+	consoleAutoScroll = true,
 	consoleDirty = false,
 	lastConsoleRender = 0,
 	deathLogged = {} :: { [Player]: number },
 	charConns = {} :: { [Player]: RBXScriptConnection },
 	lastGunAnnouncedAt = 0,
 
-	tempKeys = {} :: { [number]: { expiresAt: number, label: string } },
+	tempKeys = {} :: { [number]: { expiresAt: number, label: string, uses: number } },
 }
 
 local ROLE_COLORS = {
@@ -230,6 +244,39 @@ local ROLE_LABELS_RU = {
 	Sheriff = "Шериф",
 	Innocent = "Мирный",
 }
+
+local function saveTempKeysToFile()
+	pcall(function()
+		if type(writefile) ~= "function" then return end
+		local export = {}
+		for h, rec in pairs(state.tempKeys) do
+			export[tostring(h)] = { expiresAt = rec.expiresAt, label = rec.label, uses = rec.uses or 0 }
+		end
+		writefile(KEYS_FILE, HttpService:JSONEncode(export))
+	end)
+end
+
+local function loadTempKeysFromFile()
+	pcall(function()
+		if type(isfile) ~= "function" or type(readfile) ~= "function" or not isfile(KEYS_FILE) then return end
+		local raw = readfile(KEYS_FILE)
+		local decoded = HttpService:JSONDecode(raw)
+		if type(decoded) ~= "table" then return end
+		local now = os.time()
+		for k, rec in pairs(decoded) do
+			local h = tonumber(k)
+			if h and type(rec) == "table" and tonumber(rec.expiresAt) and rec.expiresAt > now then
+				state.tempKeys[h] = {
+					expiresAt = rec.expiresAt,
+					label = tostring(rec.label or ""),
+					uses = tonumber(rec.uses) or 0,
+				}
+			end
+		end
+	end)
+end
+
+loadTempKeysFromFile()
 
 local function roundCorner(obj: GuiObject, px: number)
 	local c = Instance.new("UICorner")
@@ -363,7 +410,6 @@ radarMap.Parent = radarCard
 roundCorner(radarMap, 999)
 addStroke(radarMap, THEME.emerald, 1, 0.65)
 
--- Кольца дальности
 local ringMid = Instance.new("Frame")
 ringMid.AnchorPoint = Vector2.new(0.5, 0.5)
 ringMid.Position = UDim2.fromScale(0.5, 0.5)
@@ -374,7 +420,6 @@ ringMid.Parent = radarMap
 roundCorner(ringMid, 999)
 addStroke(ringMid, THEME.muted, 1, 0.85)
 
--- Центр (игрок)
 local radarSelf = Instance.new("Frame")
 radarSelf.AnchorPoint = Vector2.new(0.5, 0.5)
 radarSelf.Position = UDim2.fromScale(0.5, 0.5)
@@ -395,7 +440,6 @@ radarDir.BorderSizePixel = 0
 radarDir.ZIndex = 39
 radarDir.Parent = radarMap
 
--- Пул точек миникарты (без создания новых каждый кадр)
 local radarBlipPool: { Frame } = {}
 local function getRadarBlip(i: number): Frame
 	local b = radarBlipPool[i]
@@ -611,6 +655,22 @@ titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.ZIndex = 32
 titleLbl.Parent = header
 
+local function updateTitleText()
+	if CFG.StealthHudEnabled then
+		titleLbl.Text = "HUD"
+		return
+	end
+	if state.isMasterAdmin then
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • MASTER (PC)" or "MM2 Dark HUD • MASTER"
+	elseif state.isFastAdmin then
+		titleLbl.Text = IS_DESKTOP and "MM2 Fast System (PC)" or "MM2 Fast System"
+	elseif state.elevated then
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • TEMP (PC)" or "MM2 Dark HUD • TEMP"
+	else
+		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • PC" or "MM2 Dark HUD"
+	end
+end
+
 local expandBtn = Instance.new("TextButton")
 expandBtn.Size = UDim2.new(0, 36, 0, 30)
 expandBtn.Position = UDim2.new(1, -124, 0, 7)
@@ -716,12 +776,12 @@ adminPage.BackgroundTransparency = 1
 adminPage.BorderSizePixel = 0
 adminPage.ScrollBarThickness = 5
 adminPage.ScrollBarImageColor3 = THEME.gold
-adminPage.CanvasSize = UDim2.new(0, 0, 0, 740)
+adminPage.CanvasSize = UDim2.new(0, 0, 0, 860)
 adminPage.Visible = false
 adminPage.ZIndex = 31
 adminPage.Parent = mainFrame
 
--- Страница Ключ
+-- Страница Ключ (улучшенная)
 local keyPage = Instance.new("Frame")
 keyPage.Size = UDim2.new(1, -16, 1, -176)
 keyPage.Position = UDim2.new(0, 8, 0, 90)
@@ -734,10 +794,10 @@ roundCorner(keyPage, 11)
 addStroke(keyPage, THEME.gold, 1, 0.55)
 
 local keyPageTitle = Instance.new("TextLabel")
-keyPageTitle.Size = UDim2.new(1, -16, 0, 26)
-keyPageTitle.Position = UDim2.fromOffset(8, 8)
+keyPageTitle.Size = UDim2.new(1, -16, 0, 22)
+keyPageTitle.Position = UDim2.fromOffset(8, 6)
 keyPageTitle.BackgroundTransparency = 1
-keyPageTitle.Text = "Выдача временных ключей (только 18958503)"
+keyPageTitle.Text = "Ключи (18958503) • автосохранение"
 keyPageTitle.TextColor3 = THEME.gold
 keyPageTitle.Font = Enum.Font.GothamBold
 keyPageTitle.TextSize = 12
@@ -746,8 +806,8 @@ keyPageTitle.ZIndex = 32
 keyPageTitle.Parent = keyPage
 
 local keyCodeInput = Instance.new("TextBox")
-keyCodeInput.Size = UDim2.new(1, -116, 0, 36)
-keyCodeInput.Position = UDim2.fromOffset(8, 38)
+keyCodeInput.Size = UDim2.new(1, -118, 0, 34)
+keyCodeInput.Position = UDim2.fromOffset(8, 32)
 keyCodeInput.BackgroundColor3 = THEME.bgBottom
 keyCodeInput.TextColor3 = THEME.text
 keyCodeInput.PlaceholderText = "Код (пусто = авто)"
@@ -761,8 +821,8 @@ keyCodeInput.Parent = keyPage
 roundCorner(keyCodeInput, 8)
 
 local genKeyBtn = Instance.new("TextButton")
-genKeyBtn.Size = UDim2.fromOffset(102, 36)
-genKeyBtn.Position = UDim2.new(1, -110, 0, 38)
+genKeyBtn.Size = UDim2.fromOffset(102, 34)
+genKeyBtn.Position = UDim2.new(1, -110, 0, 32)
 genKeyBtn.BackgroundColor3 = THEME.cardAlt
 genKeyBtn.TextColor3 = THEME.text
 genKeyBtn.Font = Enum.Font.GothamBold
@@ -773,11 +833,11 @@ genKeyBtn.Parent = keyPage
 roundCorner(genKeyBtn, 8)
 
 local keyDaysInput = Instance.new("TextBox")
-keyDaysInput.Size = UDim2.new(0.42, -10, 0, 36)
-keyDaysInput.Position = UDim2.fromOffset(8, 82)
+keyDaysInput.Size = UDim2.new(0.28, -6, 0, 32)
+keyDaysInput.Position = UDim2.fromOffset(8, 72)
 keyDaysInput.BackgroundColor3 = THEME.bgBottom
 keyDaysInput.TextColor3 = THEME.text
-keyDaysInput.PlaceholderText = "Дней (напр. 7)"
+keyDaysInput.PlaceholderText = "Дней"
 keyDaysInput.PlaceholderColor3 = THEME.muted
 keyDaysInput.Text = "7"
 keyDaysInput.ClearTextOnFocus = false
@@ -787,33 +847,63 @@ keyDaysInput.ZIndex = 32
 keyDaysInput.Parent = keyPage
 roundCorner(keyDaysInput, 8)
 
+local function makePresetDayBtn(xScale: number, label: string, days: number)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0.16, -4, 0, 32)
+	b.Position = UDim2.new(xScale, 4, 0, 72)
+	b.BackgroundColor3 = THEME.cardAlt
+	b.TextColor3 = THEME.gold
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.Text = label
+	b.ZIndex = 32
+	b.Parent = keyPage
+	roundCorner(b, 8)
+	b.MouseButton1Click:Connect(function() keyDaysInput.Text = tostring(days) end)
+end
+makePresetDayBtn(0.28, "1д", 1)
+makePresetDayBtn(0.44, "7д", 7)
+makePresetDayBtn(0.60, "30д", 30)
+
 local issueKeyBtn = Instance.new("TextButton")
-issueKeyBtn.Size = UDim2.new(0.34, -4, 0, 36)
-issueKeyBtn.Position = UDim2.new(0.42, 0, 0, 82)
+issueKeyBtn.Size = UDim2.new(0.24, -10, 0, 32)
+issueKeyBtn.Position = UDim2.new(0.76, 2, 0, 72)
 issueKeyBtn.BackgroundColor3 = THEME.emerald
 issueKeyBtn.TextColor3 = THEME.text
 issueKeyBtn.Font = Enum.Font.GothamBold
-issueKeyBtn.TextSize = 12
-issueKeyBtn.Text = "Выдать ключ"
+issueKeyBtn.TextSize = 11
+issueKeyBtn.Text = "Выдать"
 issueKeyBtn.ZIndex = 32
 issueKeyBtn.Parent = keyPage
 roundCorner(issueKeyBtn, 8)
 
+local revokeOneBtn = Instance.new("TextButton")
+revokeOneBtn.Size = UDim2.new(0.5, -10, 0, 30)
+revokeOneBtn.Position = UDim2.fromOffset(8, 110)
+revokeOneBtn.BackgroundColor3 = THEME.cardAlt
+revokeOneBtn.TextColor3 = THEME.danger
+revokeOneBtn.Font = Enum.Font.GothamBold
+revokeOneBtn.TextSize = 11
+revokeOneBtn.Text = "Отозвать введённый код/хэш"
+revokeOneBtn.ZIndex = 32
+revokeOneBtn.Parent = keyPage
+roundCorner(revokeOneBtn, 8)
+
 local revokeKeysBtn = Instance.new("TextButton")
-revokeKeysBtn.Size = UDim2.new(0.24, -10, 0, 36)
-revokeKeysBtn.Position = UDim2.new(0.76, 2, 0, 82)
+revokeKeysBtn.Size = UDim2.new(0.5, -10, 0, 30)
+revokeKeysBtn.Position = UDim2.new(0.5, 2, 0, 110)
 revokeKeysBtn.BackgroundColor3 = THEME.danger
 revokeKeysBtn.TextColor3 = THEME.text
 revokeKeysBtn.Font = Enum.Font.GothamBold
 revokeKeysBtn.TextSize = 11
-revokeKeysBtn.Text = "Отозвать"
+revokeKeysBtn.Text = "Отозвать все ключи"
 revokeKeysBtn.ZIndex = 32
 revokeKeysBtn.Parent = keyPage
 roundCorner(revokeKeysBtn, 8)
 
 local keyListScroll = Instance.new("ScrollingFrame")
-keyListScroll.Size = UDim2.new(1, -16, 1, -134)
-keyListScroll.Position = UDim2.fromOffset(8, 126)
+keyListScroll.Size = UDim2.new(1, -16, 1, -154)
+keyListScroll.Position = UDim2.fromOffset(8, 146)
 keyListScroll.BackgroundColor3 = THEME.bgBottom
 keyListScroll.BorderSizePixel = 0
 keyListScroll.ScrollBarThickness = 5
@@ -839,7 +929,7 @@ keyListText.Text = "Активных временных ключей нет."
 keyListText.ZIndex = 33
 keyListText.Parent = keyListScroll
 
--- Страница Консоль
+-- Страница Консоль (улучшенная: фильтры + автопрокрутка)
 local consolePage = Instance.new("Frame")
 consolePage.Size = UDim2.new(1, -16, 1, -176)
 consolePage.Position = UDim2.new(0, 8, 0, 90)
@@ -852,25 +942,38 @@ roundCorner(consolePage, 11)
 addStroke(consolePage, THEME.emerald, 1, 0.55)
 
 local consoleTopBar = Instance.new("Frame")
-consoleTopBar.Size = UDim2.new(1, -12, 0, 32)
+consoleTopBar.Size = UDim2.new(1, -12, 0, 30)
 consoleTopBar.Position = UDim2.fromOffset(6, 6)
 consoleTopBar.BackgroundTransparency = 1
 consoleTopBar.ZIndex = 32
 consoleTopBar.Parent = consolePage
 
 local consoleSummaryLbl = Instance.new("TextLabel")
-consoleSummaryLbl.Size = UDim2.new(1, -168, 1, 0)
+consoleSummaryLbl.Size = UDim2.new(1, -236, 1, 0)
 consoleSummaryLbl.BackgroundTransparency = 1
 consoleSummaryLbl.Text = "Сервер: 0 игроков"
 consoleSummaryLbl.TextColor3 = THEME.emeraldGlow
 consoleSummaryLbl.Font = Enum.Font.GothamBold
 consoleSummaryLbl.TextSize = 11
+consoleSummaryLbl.TextTruncate = Enum.TextTruncate.AtEnd
 consoleSummaryLbl.TextXAlignment = Enum.TextXAlignment.Left
 consoleSummaryLbl.ZIndex = 33
 consoleSummaryLbl.Parent = consoleTopBar
 
+local autoScrollBtn = Instance.new("TextButton")
+autoScrollBtn.Size = UDim2.fromOffset(64, 26)
+autoScrollBtn.Position = UDim2.new(1, -230, 0, 2)
+autoScrollBtn.BackgroundColor3 = THEME.emerald
+autoScrollBtn.TextColor3 = THEME.text
+autoScrollBtn.Font = Enum.Font.GothamBold
+autoScrollBtn.TextSize = 10
+autoScrollBtn.Text = "Авто ↓"
+autoScrollBtn.ZIndex = 33
+autoScrollBtn.Parent = consoleTopBar
+roundCorner(autoScrollBtn, 7)
+
 local copyConsoleBtn = Instance.new("TextButton")
-copyConsoleBtn.Size = UDim2.fromOffset(78, 28)
+copyConsoleBtn.Size = UDim2.fromOffset(78, 26)
 copyConsoleBtn.Position = UDim2.new(1, -162, 0, 2)
 copyConsoleBtn.BackgroundColor3 = THEME.blue
 copyConsoleBtn.TextColor3 = THEME.text
@@ -882,7 +985,7 @@ copyConsoleBtn.Parent = consoleTopBar
 roundCorner(copyConsoleBtn, 7)
 
 local clearConsoleBtn = Instance.new("TextButton")
-clearConsoleBtn.Size = UDim2.fromOffset(78, 28)
+clearConsoleBtn.Size = UDim2.fromOffset(78, 26)
 clearConsoleBtn.Position = UDim2.new(1, -78, 0, 2)
 clearConsoleBtn.BackgroundColor3 = THEME.cardAlt
 clearConsoleBtn.TextColor3 = THEME.text
@@ -893,9 +996,19 @@ clearConsoleBtn.ZIndex = 33
 clearConsoleBtn.Parent = consoleTopBar
 roundCorner(clearConsoleBtn, 7)
 
+local filterBar = Instance.new("Frame")
+filterBar.Size = UDim2.new(1, -12, 0, 26)
+filterBar.Position = UDim2.fromOffset(6, 40)
+filterBar.BackgroundTransparency = 1
+filterBar.ZIndex = 32
+filterBar.Parent = consolePage
+
+local filterBtns: { [string]: TextButton } = {}
+local consoleFilters = { "ALL", "KILL", "GUN", "CHEAT", "KEY" }
+
 local consoleScroll = Instance.new("ScrollingFrame")
-consoleScroll.Size = UDim2.new(1, -12, 1, -46)
-consoleScroll.Position = UDim2.fromOffset(6, 42)
+consoleScroll.Size = UDim2.new(1, -12, 1, -76)
+consoleScroll.Position = UDim2.fromOffset(6, 70)
 consoleScroll.BackgroundColor3 = THEME.bgBottom
 consoleScroll.BorderSizePixel = 0
 consoleScroll.ScrollBarThickness = 5
@@ -1237,12 +1350,20 @@ cheatNote.TextXAlignment = Enum.TextXAlignment.Left
 cheatNote.ZIndex = 42
 cheatNote.Parent = cheatFrame
 
--- Вспомогательные функции + Консоль + Ключи
+--====================================================================--
+--  КОНСОЛЬ (с дедупликацией и фильтрами) + КЛЮЧИ                     --
+--====================================================================--
 local function pushConsole(tag: string, msg: string)
 	local stamp = os.date("%H:%M:%S")
-	local line = string.format("[%s][%s] %s", stamp, tag, msg)
-	table.insert(state.consoleLogs, line)
-	if #state.consoleLogs > 140 then
+	local last = state.consoleLogs[#state.consoleLogs]
+	if last and last.tag == tag and last.msg == msg then
+		last.count += 1
+		last.stamp = stamp
+		state.consoleDirty = true
+		return
+	end
+	table.insert(state.consoleLogs, { tag = tag, msg = msg, stamp = stamp, count = 1 })
+	if #state.consoleLogs > 160 then
 		table.remove(state.consoleLogs, 1)
 	end
 	state.consoleDirty = true
@@ -1265,25 +1386,7 @@ local function detectPlayerRole(plr: Player): string
 	return checkContainer(char) or checkContainer(bp) or "Innocent"
 end
 
-local function flushConsoleUi(force: boolean?)
-	if not state.elevated then return end
-	local now = os.clock()
-	if not force and (not state.consoleDirty or (now - state.lastConsoleRender) < 0.25) then
-		return
-	end
-	state.lastConsoleRender = now
-	state.consoleDirty = false
-
-	local alive, murderers, sheriffs = 0, 0, 0
-	for _, plr in ipairs(Players:GetPlayers()) do
-		local char = plr.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if char and hum and hum.Health > 0 then alive += 1 end
-		local role = detectPlayerRole(plr)
-		if role == "Murderer" then murderers += 1 end
-		if role == "Sheriff" then sheriffs += 1 end
-	end
-
+local function getActiveFuncsList(): string
 	local activeFuncs = {}
 	if CFG.AutoFarm then table.insert(activeFuncs, "Farm") end
 	if CFG.HardFarmTpEnabled then table.insert(activeFuncs, "HardFarm") end
@@ -1304,11 +1407,79 @@ local function flushConsoleUi(force: boolean?)
 	if CFG.CheaterScanEnabled then table.insert(activeFuncs, "AntiCheat") end
 	if CFG.AutoPickupGunEnabled then table.insert(activeFuncs, "AutoGun") end
 	if state.spectateMode == "players" then table.insert(activeFuncs, "Spec") end
-
-	local funcsText = #activeFuncs > 0 and table.concat(activeFuncs, ", ") or "нет"
-	consoleSummaryLbl.Text = string.format("Живых:%d/%d | Уб:%d Шер:%d | Актив: %s", alive, #Players:GetPlayers(), murderers, sheriffs, funcsText)
-	consoleText.Text = (#state.consoleLogs == 0) and "[console] Лог пуст." or table.concat(state.consoleLogs, "\n")
+	return #activeFuncs > 0 and table.concat(activeFuncs, ", ") or "нет"
 end
+
+local function formatFilteredLogs(): string
+	local lines = {}
+	for _, entry in ipairs(state.consoleLogs) do
+		if state.consoleFilter == "ALL" or entry.tag == state.consoleFilter then
+			local suffix = (entry.count > 1) and string.format(" (x%d)", entry.count) or ""
+			table.insert(lines, string.format("[%s][%s] %s%s", entry.stamp, entry.tag, entry.msg, suffix))
+		end
+	end
+	if #lines == 0 then
+		return string.format("[console] Нет событий по фильтру: %s", state.consoleFilter)
+	end
+	return table.concat(lines, "\n")
+end
+
+local function flushConsoleUi(force: boolean?)
+	if not state.elevated or state.isFastAdmin then return end
+	local now = os.clock()
+	if not force and (not state.consoleDirty or (now - state.lastConsoleRender) < 0.25) then
+		return
+	end
+	state.lastConsoleRender = now
+	state.consoleDirty = false
+
+	local alive, murderers, sheriffs = 0, 0, 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if char and hum and hum.Health > 0 then alive += 1 end
+		local role = detectPlayerRole(plr)
+		if role == "Murderer" then murderers += 1 end
+		if role == "Sheriff" then sheriffs += 1 end
+	end
+
+	consoleSummaryLbl.Text = string.format("Живых:%d/%d | Уб:%d Шер:%d | %s", alive, #Players:GetPlayers(), murderers, sheriffs, getActiveFuncsList())
+	consoleText.Text = formatFilteredLogs()
+	if state.consoleAutoScroll then
+		task.defer(function()
+			consoleScroll.CanvasPosition = Vector2.new(0, math.max(0, consoleScroll.AbsoluteCanvasSize.Y))
+		end)
+	end
+end
+
+-- Кнопки фильтров консоли
+for i, tagName in ipairs(consoleFilters) do
+	local fb = Instance.new("TextButton")
+	fb.Size = UDim2.new(1 / #consoleFilters, -4, 1, 0)
+	fb.Position = UDim2.new((i - 1) / #consoleFilters, 2, 0, 0)
+	fb.BackgroundColor3 = (tagName == "ALL") and THEME.blue or THEME.cardAlt
+	fb.TextColor3 = THEME.text
+	fb.Font = Enum.Font.GothamBold
+	fb.TextSize = 10
+	fb.Text = tagName
+	fb.ZIndex = 33
+	fb.Parent = filterBar
+	roundCorner(fb, 6)
+	filterBtns[tagName] = fb
+	fb.MouseButton1Click:Connect(function()
+		state.consoleFilter = tagName
+		for name, btn in pairs(filterBtns) do
+			btn.BackgroundColor3 = (name == tagName) and THEME.blue or THEME.cardAlt
+		end
+		flushConsoleUi(true)
+	end)
+end
+
+autoScrollBtn.MouseButton1Click:Connect(function()
+	state.consoleAutoScroll = not state.consoleAutoScroll
+	autoScrollBtn.BackgroundColor3 = state.consoleAutoScroll and THEME.emerald or THEME.cardAlt
+	autoScrollBtn.Text = state.consoleAutoScroll and "Авто ↓" or "Пауза"
+end)
 
 local function generateTempCode(): string
 	local chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -1326,8 +1497,11 @@ local function isValidTempKey(code: string): (boolean, string?)
 	if not rec then return false, nil end
 	if os.time() > rec.expiresAt then
 		state.tempKeys[h] = nil
+		saveTempKeysToFile()
 		return false, nil
 	end
+	rec.uses = (rec.uses or 0) + 1
+	saveTempKeysToFile()
 	return true, rec.label
 end
 
@@ -1338,20 +1512,23 @@ local function refreshKeyListUi()
 	end
 	local now = os.time()
 	local lines = {}
+	local changed = false
 	for h, rec in pairs(state.tempKeys) do
 		if now > rec.expiresAt then
 			state.tempKeys[h] = nil
+			changed = true
 		else
-			table.insert(lines, string.format("#%d -> %s", h, rec.label))
+			table.insert(lines, string.format("#%d -> %s | входов: %d", h, rec.label, rec.uses or 0))
 		end
 	end
+	if changed then saveTempKeysToFile() end
 	table.sort(lines)
 	keyListText.Text = (#lines > 0) and table.concat(lines, "\n") or "Активных временных ключей нет."
 end
 
 local function issueTempKey(rawCode: string, daysText: string)
 	if not state.isMasterAdmin then
-		pushConsole("SECURITY", "Попытка выдать временный ключ без прав главного админа")
+		pushConsole("SECURITY", "Попытка выдать ключ без прав главного админа")
 		statusLbl.Text = "Ошибка: выдавать ключи может только 18958503"
 		return
 	end
@@ -1361,11 +1538,32 @@ local function issueTempKey(rawCode: string, daysText: string)
 	local h = hashKey(code)
 	local expiresAt = os.time() + (days * 86400)
 	local label = string.format("до %s (%dд)", os.date("%d.%m %H:%M", expiresAt), days)
-	state.tempKeys[h] = { expiresAt = expiresAt, label = label }
+	state.tempKeys[h] = { expiresAt = expiresAt, label = label, uses = 0 }
+	saveTempKeysToFile()
 	copyToClipboard(string.format("KEY=%s | DAYS=%d", code, days))
 	pushConsole("KEY", string.format("Выдан временный ключ на %d дн. (#%d)", days, h))
 	statusLbl.Text = string.format("Ключ выдан на %d дн. (скопирован)", days)
 	refreshKeyListUi()
+end
+
+local function revokeSingleTempKey(rawInput: string)
+	if not state.isMasterAdmin then return end
+	local cleaned = string.gsub(rawInput, "%s+", "")
+	if cleaned == "" then
+		statusLbl.Text = "Введите код или #хэш для отзыва"
+		return
+	end
+	local numeric = tonumber(string.gsub(cleaned, "^#", ""))
+	local targetHash = numeric or hashKey(cleaned)
+	if state.tempKeys[targetHash] then
+		state.tempKeys[targetHash] = nil
+		saveTempKeysToFile()
+		pushConsole("KEY", string.format("Отозван ключ #%d", targetHash))
+		statusLbl.Text = string.format("Ключ #%d отозван", targetHash)
+		refreshKeyListUi()
+	else
+		statusLbl.Text = "Ключ не найден"
+	end
 end
 
 local function revokeAllTempKeys()
@@ -1374,6 +1572,7 @@ local function revokeAllTempKeys()
 		return
 	end
 	table.clear(state.tempKeys)
+	saveTempKeysToFile()
 	pushConsole("KEY", "Все временные ключи отозваны")
 	statusLbl.Text = "Все временные ключи отозваны"
 	refreshKeyListUi()
@@ -2037,6 +2236,7 @@ local function makeToggle(parent: GuiObject, y: number, text: string, getter: ()
 	return btn
 end
 
+-- Вкладка Главная
 makeToggle(mainPage, 0, "Авто-фарм монет", function() return CFG.AutoFarm end, function(v)
 	CFG.AutoFarm = v
 	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -2162,6 +2362,11 @@ end)
 makeToggle(adminPage, 50, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v) CFG.AutoGunAlertEnabled = v end)
 
 makeToggle(adminPage, 100, "Авто-подбор дропа", function() return CFG.AutoPickupGunEnabled end, function(v)
+	if state.isFastAdmin then
+		CFG.AutoPickupGunEnabled = false
+		statusLbl.Text = "Авто-подбор недоступен для ключа mm2fast"
+		return
+	end
 	CFG.AutoPickupGunEnabled = v; statusLbl.Text = v and "Авто-подбор оружия: ВКЛ" or "Авто-подбор оружия: ВЫКЛ"
 end)
 
@@ -2189,12 +2394,35 @@ makeToggle(adminPage, 400, "Миникарта (2D-радар)", function() retu
 	CFG.RadarEnabled = v; radarCard.Visible = v and state.unlocked
 end)
 
-makeToggle(adminPage, 450, "X-Ray (Lite)", function() return CFG.XrayEnabled end, function(v)
+makeToggle(adminPage, 450, "Радар: показывать лут", function() return CFG.RadarShowLoot end, function(v)
+	CFG.RadarShowLoot = v
+end)
+
+makeToggle(adminPage, 500, "X-Ray (Lite)", function() return CFG.XrayEnabled end, function(v)
 	CFG.XrayEnabled = v; applyXray(v)
 end)
 
+makeToggle(adminPage, 550, "Stealth Mode (Скрыть заголовок)", function() return CFG.StealthHudEnabled end, function(v)
+	CFG.StealthHudEnabled = v; updateTitleText()
+end)
+
+local safeResetBtn = Instance.new("TextButton")
+safeResetBtn.Size = UDim2.new(1, -4, 0, 40); safeResetBtn.Position = UDim2.new(0, 0, 0, 602); safeResetBtn.BackgroundColor3 = THEME.blue
+safeResetBtn.TextColor3 = THEME.text; safeResetBtn.Font = Enum.Font.GothamBold; safeResetBtn.TextSize = 12; safeResetBtn.Text = "Safe Reset (Сброс Fly/Noclip/Камеры)"; safeResetBtn.ZIndex = 32; safeResetBtn.Parent = adminPage; roundCorner(safeResetBtn, 10)
+safeResetBtn.MouseButton1Click:Connect(function()
+	CFG.FlyEnabled = false; CFG.NoclipEnabled = false; CFG.HardModeEnabled = false; CFG.HardFarmTpEnabled = false
+	applyNoclip(localPlayer.Character, false)
+	if CFG.FreeCamEnabled then setFreeCam(false) end
+	if state.spectateMode ~= "off" then
+		state.spectateMode = "off"; state.spectateTarget = nil; applyCameraToPlayer(nil); syncSpectateUi()
+	end
+	for _, fn in ipairs(togglePainters) do fn() end
+	statusLbl.Text = "Safe Reset: движения и камера сброшены"
+	pushConsole("RESET", "Выполнен Safe Reset")
+end)
+
 local shakeBtn = Instance.new("TextButton")
-shakeBtn.Size = UDim2.new(1, -4, 0, 40); shakeBtn.Position = UDim2.new(0, 0, 0, 502); shakeBtn.BackgroundColor3 = THEME.cardAlt
+shakeBtn.Size = UDim2.new(1, -4, 0, 40); shakeBtn.Position = UDim2.new(0, 0, 0, 650); shakeBtn.BackgroundColor3 = THEME.cardAlt
 shakeBtn.TextColor3 = THEME.gold; shakeBtn.Font = Enum.Font.GothamBold; shakeBtn.TextSize = 12; shakeBtn.Text = "Тряска камеры (Локально 1.5с)"; shakeBtn.ZIndex = 32; shakeBtn.Parent = adminPage; roundCorner(shakeBtn, 10); addStroke(shakeBtn, THEME.gold, 1, 0.5)
 shakeBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
@@ -2202,7 +2430,7 @@ shakeBtn.MouseButton1Click:Connect(function()
 end)
 
 local flashBtn = Instance.new("TextButton")
-flashBtn.Size = UDim2.new(1, -4, 0, 40); flashBtn.Position = UDim2.new(0, 0, 0, 550); flashBtn.BackgroundColor3 = THEME.danger
+flashBtn.Size = UDim2.new(1, -4, 0, 40); flashBtn.Position = UDim2.new(0, 0, 0, 698); flashBtn.BackgroundColor3 = THEME.danger
 flashBtn.TextColor3 = THEME.text; flashBtn.Font = Enum.Font.GothamBold; flashBtn.TextSize = 12; flashBtn.Text = "Вспышка экрана (Локально)"; flashBtn.ZIndex = 32; flashBtn.Parent = adminPage; roundCorner(flashBtn, 10)
 flashBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
@@ -2210,9 +2438,9 @@ flashBtn.MouseButton1Click:Connect(function()
 end)
 
 local adminNote = Instance.new("TextLabel")
-adminNote.Size = UDim2.new(1, -4, 0, 128); adminNote.Position = UDim2.new(0, 0, 0, 600); adminNote.BackgroundColor3 = THEME.card
+adminNote.Size = UDim2.new(1, -4, 0, 100); adminNote.Position = UDim2.new(0, 0, 0, 748); adminNote.BackgroundColor3 = THEME.card
 adminNote.TextColor3 = THEME.text; adminNote.Font = Enum.Font.Gotham; adminNote.TextSize = 11; adminNote.TextWrapped = true
-adminNote.Text = "  • Временный ключ открывает «Админ» и «Консоль».\n  • Вкладка «Ключ» доступна только по коду 18958503.\n  • Миникарта: зелёный = ты, красный = убийца, синий = шериф, жёлтый = дроп/монеты."
+adminNote.Text = "  • Короткий ключ (mm2fast): «Главная» + «Админ ★» (без авто-подбора).\n  • Временный ключ: «Главная», «Админ», «Консоль».\n  • Главный код (18958503): полный доступ + «Ключ»."
 adminNote.TextXAlignment = Enum.TextXAlignment.Left; adminNote.ZIndex = 32; adminNote.Parent = adminPage; roundCorner(adminNote, 11); addStroke(adminNote, THEME.border, 1, 0.65)
 
 -- Разворот окна
@@ -2229,6 +2457,10 @@ local function layoutTabs()
 		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.25, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.25, 1, 0, 3)
 		keyTabBtn.Visible = true; keyTabBtn.Size = UDim2.new(0.25, -4, 1, -6); keyTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
 		consoleTabBtn.Visible = true; consoleTabBtn.Size = UDim2.new(0.25, -3, 1, -6); consoleTabBtn.Position = UDim2.new(0.75, 0, 0, 3)
+	elseif state.isFastAdmin then
+		mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6); mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.5, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+		keyTabBtn.Visible = false; consoleTabBtn.Visible = false
 	elseif state.elevated then
 		mainTabBtn.Size = UDim2.new(0.333, -4, 1, -6); mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
 		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.333, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.333, 1, 0, 3)
@@ -2244,7 +2476,11 @@ end
 local function switchTab(tab: "main" | "admin" | "key" | "console")
 	if tab == "key" and not state.isMasterAdmin then
 		statusLbl.Text = "Вкладка «Ключ» доступна только по коду 18958503"
-		tab = state.elevated and "console" or "main"
+		tab = (state.elevated and not state.isFastAdmin) and "console" or "main"
+	end
+	if tab == "console" and state.isFastAdmin then
+		statusLbl.Text = "Ключ mm2fast открывает только «Главная» и «Админ»"
+		tab = "admin"
 	end
 	if (tab == "admin" or tab == "console") and not state.elevated then
 		adminKeyFrame.Visible = true; adminKeyStatus.Text = "Введите код доступа"; adminKeyStroke.Color = THEME.gold
@@ -2253,7 +2489,7 @@ local function switchTab(tab: "main" | "admin" | "key" | "console")
 	end
 	state.activeTab = tab
 	mainPage.Visible = (tab == "main"); adminPage.Visible = (tab == "admin")
-	keyPage.Visible = (tab == "key") and state.isMasterAdmin; consolePage.Visible = (tab == "console")
+	keyPage.Visible = (tab == "key") and state.isMasterAdmin; consolePage.Visible = (tab == "console") and not state.isFastAdmin
 	mainTabBtn.BackgroundColor3 = (tab == "main") and THEME.blue or THEME.cardAlt
 	adminTabBtn.BackgroundColor3 = (tab == "admin") and THEME.gold or THEME.cardAlt
 	keyTabBtn.BackgroundColor3 = (tab == "key") and THEME.gold or THEME.cardAlt
@@ -2262,24 +2498,53 @@ local function switchTab(tab: "main" | "admin" | "key" | "console")
 end
 
 local function submitAdminKey(raw: string)
+	local now = os.clock()
+	if now < state.keyCooldownUntil then
+		adminKeyStatus.Text = string.format("Подождите %.1f с...", state.keyCooldownUntil - now)
+		adminKeyStroke.Color = THEME.danger
+		return
+	end
+
 	local code = string.gsub(raw, "%s+", "")
+	local lowerCode = string.lower(code)
+
 	if code == MASTER_ADMIN_CODE then
-		state.isMasterAdmin = true; state.elevated = true; adminKeyFrame.Visible = false
-		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • MASTER (PC)" or "MM2 Dark HUD • MASTER"
-		adminTabBtn.Text = "Админ ★"; layoutTabs()
-		pushConsole("ADMIN", "Вход главного администратора (18958503)"); switchTab("key")
+		state.keyFailCount = 0
+		state.isMasterAdmin = true; state.isFastAdmin = false; state.elevated = true; adminKeyFrame.Visible = false
+		updateTitleText(); adminTabBtn.Text = "Админ ★"; layoutTabs()
+		pushConsole("KEY", "Вход главного администратора (18958503)"); switchTab("key")
 		statusLbl.Text = "Статус: главный админ (выдача ключей доступна)"
 		return
 	end
+
+	if lowerCode == FAST_ADMIN_CODE then
+		state.keyFailCount = 0
+		state.isMasterAdmin = false; state.isFastAdmin = true; state.elevated = true; adminKeyFrame.Visible = false
+		CFG.AutoPickupGunEnabled = false
+		updateTitleText(); adminTabBtn.Text = "Админ ★"; layoutTabs()
+		pushConsole("KEY", "Вход в MM2 Fast System (mm2fast)"); switchTab("admin")
+		statusLbl.Text = "Статус: MM2 Fast System (Главная + Админ)"
+		for _, fn in ipairs(togglePainters) do fn() end
+		return
+	end
+
 	local okTemp, label = isValidTempKey(code)
 	if okTemp then
-		state.isMasterAdmin = false; state.elevated = true; adminKeyFrame.Visible = false
-		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • TEMP (PC)" or "MM2 Dark HUD • TEMP"
-		adminTabBtn.Text = "Админ ★"; layoutTabs()
+		state.keyFailCount = 0
+		state.isMasterAdmin = false; state.isFastAdmin = false; state.elevated = true; adminKeyFrame.Visible = false
+		updateTitleText(); adminTabBtn.Text = "Админ ★"; layoutTabs()
 		pushConsole("KEY", "Вход по временному ключу: " .. tostring(label)); switchTab("console")
 		statusLbl.Text = "Статус: временный доступ (" .. tostring(label) .. ")"
 	else
-		adminKeyStatus.Text = "Неверный или истёкший код"; adminKeyStroke.Color = THEME.danger
+		state.keyFailCount += 1
+		if state.keyFailCount >= 3 then
+			state.keyCooldownUntil = now + 2.0
+			state.keyFailCount = 0
+			adminKeyStatus.Text = "Много попыток — пауза 2 сек"
+		else
+			adminKeyStatus.Text = "Неверный или истёкший код"
+		end
+		adminKeyStroke.Color = THEME.danger
 	end
 end
 
@@ -2289,10 +2554,12 @@ keyTabBtn.MouseButton1Click:Connect(function() switchTab("key") end)
 consoleTabBtn.MouseButton1Click:Connect(function() switchTab("console") end)
 genKeyBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then keyCodeInput.Text = generateTempCode() end end)
 issueKeyBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then issueTempKey(keyCodeInput.Text, keyDaysInput.Text) end end)
+revokeOneBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then revokeSingleTempKey(keyCodeInput.Text) end end)
 revokeKeysBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then revokeAllTempKeys() end end)
 clearConsoleBtn.MouseButton1Click:Connect(function() table.clear(state.consoleLogs); flushConsoleUi(true) end)
 copyConsoleBtn.MouseButton1Click:Connect(function()
-	local dump = consoleSummaryLbl.Text .. "\n" .. table.concat(state.consoleLogs, "\n")
+	local headerInfo = string.format("PlaceId: %d | Time: %s | %s", game.PlaceId, os.date("%d.%m.%Y %H:%M:%S"), consoleSummaryLbl.Text)
+	local dump = headerInfo .. "\n" .. formatFilteredLogs()
 	statusLbl.Text = copyToClipboard(dump) and "Лог консоли скопирован" or "Буфер недоступен"
 end)
 adminKeyClose.MouseButton1Click:Connect(function() adminKeyFrame.Visible = false end)
@@ -2314,7 +2581,7 @@ local function hookPlayerDeath(plr: Player)
 			local role = ROLE_LABELS_RU[detectPlayerRole(plr)] or "Игрок"
 			local killerTag = hum:FindFirstChild("creator")
 			local killerName = (killerTag and killerTag:IsA("ObjectValue") and killerTag.Value and killerTag.Value:IsA("Player")) and killerTag.Value.Name or nil
-			pushConsole(killerName and "KILL" or "DEAD", killerName and string.format("%s устранил %s [%s]", killerName, plr.Name, role) or string.format("%s погиб [%s]", plr.Name, role))
+			pushConsole("KILL", killerName and string.format("%s устранил %s [%s]", killerName, plr.Name, role) or string.format("%s погиб [%s]", plr.Name, role))
 		end)
 	end
 	if plr.Character then bindChar(plr.Character) end
@@ -2598,15 +2865,16 @@ local function updateMiniRadar(cam: Camera, myRoot: BasePart, now: number)
 		b.Position = UDim2.fromOffset(half + rx * r, half + rz * r)
 	end
 
-	if CFG.CoinEspEnabled then
-		for i = 1, math.min(#state.cachedCoins, 14) do
-			local c = state.cachedCoins[i]
-			if c and c.Parent then placeBlip(c.Position, THEME.gold, 4, 37) end
+	if CFG.RadarShowLoot then
+		if CFG.CoinEspEnabled then
+			for i = 1, math.min(#state.cachedCoins, 14) do
+				local c = state.cachedCoins[i]
+				if c and c.Parent then placeBlip(c.Position, THEME.gold, 4, 37) end
+			end
 		end
+		local gun = state.cachedGun
+		if gun and gun.Parent then placeBlip(gun.Position, THEME.gold, 7, 39) end
 	end
-
-	local gun = state.cachedGun
-	if gun and gun.Parent then placeBlip(gun.Position, THEME.gold, 7, 39) end
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer then
@@ -2666,7 +2934,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		dangerBorder.Transparency = 1
 	end
 
-	if state.elevated and state.activeTab == "console" then flushConsoleUi(false) end
+	if state.elevated and not state.isFastAdmin and state.activeTab == "console" then flushConsoleUi(false) end
 
 	local frameLag = IS_DESKTOP and (dt > 0.06)
 	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and not frameLag and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
@@ -2759,7 +3027,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 	local char = localPlayer.Character; local hum = char and char:FindFirstChildOfClass("Humanoid"); local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not char or not hum or not root or hum.Health <= 0 then state.currentCoin = nil; return end
 
-	if state.elevated and CFG.AutoPickupGunEnabled and not CFG.FreeCamEnabled and (now - state.lastGunPickupClock) >= CFG.GunPickupInterval then
+	if state.elevated and not state.isFastAdmin and CFG.AutoPickupGunEnabled and not CFG.FreeCamEnabled and (now - state.lastGunPickupClock) >= CFG.GunPickupInterval then
 		local gunPart = findDroppedGunPart(now, false)
 		if gunPart then
 			local _, killerRoot = findPlayerByRole("Murderer")
