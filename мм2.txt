@@ -1,5 +1,5 @@
 --====================================================================--
---  MM2 | MOBILE SUITE + DARK HUD UI + CONSOLE + MASTER KEY TAB      --
+--  MM2 | MOBILE SUITE + DARK HUD UI + MINIMAP + OPTIMIZED ADMIN     --
 --====================================================================--
 
 local Players = game:GetService("Players")
@@ -90,12 +90,13 @@ local CFG = {
 	LowGraphModeEnabled = false,
 	StrobeEspEnabled = false,
 
-	-- Новые функции вкладки «Админ»
+	-- Оптимизированные функции вкладки «Админ»
 	AntiKillerEnabled = false,
 	AntiKillerRadius = 22,
 	CoinEspEnabled = false,
 	AntiFlingEnabled = false,
 	RadarEnabled = false,
+	RadarRange = 130,
 	XrayEnabled = false,
 
 	FlySpeed = 30,
@@ -117,16 +118,18 @@ local CFG = {
 
 	FovRadius = 115,
 	AimSmoothness = 0.28,
-	EspRefreshInterval = IS_DESKTOP and 0.40 or 0.20,
-	CoinEspRefreshInterval = IS_DESKTOP and 0.85 or 0.50,
-	GunScanInterval = IS_DESKTOP and 3.5 or 1.5,
-	GunPickupInterval = IS_DESKTOP and 1.1 or 0.45,
-	ReachRefreshInterval = IS_DESKTOP and 0.9 or 0.4,
-	CoinContainerRefresh = IS_DESKTOP and 2.5 or 1.0,
+	EspRefreshInterval = IS_DESKTOP and 0.55 or 0.30,
+	CoinEspRefreshInterval = IS_DESKTOP and 2.4 or 1.6,
+	RadarRefreshInterval = IS_DESKTOP and 0.12 or 0.08,
+	AntiFlingInterval = 0.35,
+	GunScanInterval = IS_DESKTOP and 4.5 or 2.2,
+	GunPickupInterval = IS_DESKTOP and 1.1 or 0.5,
+	ReachRefreshInterval = IS_DESKTOP and 1.0 or 0.5,
+	CoinContainerRefresh = IS_DESKTOP and 3.5 or 1.8,
 
 	AntiAfkInterval = 600,
 
-	ScanRefresh = IS_DESKTOP and 0.65 or 0.35,
+	ScanRefresh = IS_DESKTOP and 0.75 or 0.45,
 	SpeedThreshold = 42,
 	TeleportThreshold = 45,
 	AirTimeThreshold = 2.6,
@@ -140,11 +143,15 @@ local state = {
 	activeTab = "main" :: "main" | "admin" | "key" | "console",
 	espRefreshing = false,
 	coinEspRefreshing = false,
+	xrayBusy = false,
 	shakeUntil = 0,
 	flashUntil = 0,
 	lastKillerAlertAt = 0,
 	lastCoinEspClock = 0,
+	lastRadarClock = 0,
+	lastAntiFlingClock = 0,
 	lastCoinCount = 0,
+	cachedCoins = {} :: { BasePart },
 
 	spectateMode = "off" :: "off" | "players",
 	spectateTarget = nil :: Player?,
@@ -317,45 +324,99 @@ dangerOverlay.ZIndex = 49
 dangerOverlay.Parent = screenGui
 dangerBorder.Parent = dangerOverlay
 
--- Мини-радар (2D-компас)
+-- НАСТОЯЩАЯ МИНИКАРТА (2D-радар)
+local RADAR_SIZE = 144
 local radarCard = Instance.new("Frame")
 radarCard.Name = "MiniRadar"
 radarCard.AnchorPoint = Vector2.new(1, 0)
 radarCard.Position = UDim2.new(1, -14, 0, 14)
-radarCard.Size = UDim2.fromOffset(210, 88)
+radarCard.Size = UDim2.fromOffset(RADAR_SIZE, RADAR_SIZE + 22)
 radarCard.BackgroundColor3 = THEME.bg
-radarCard.BackgroundTransparency = 0.16
+radarCard.BackgroundTransparency = 0.14
 radarCard.Visible = false
 radarCard.ZIndex = 36
 radarCard.Parent = screenGui
-roundCorner(radarCard, 12)
-addStroke(radarCard, THEME.border, 1.3, 0.25)
+roundCorner(radarCard, 999)
+addStroke(radarCard, THEME.border, 1.5, 0.2)
 
-local radarTitle = Instance.new("TextLabel")
-radarTitle.Size = UDim2.new(1, -12, 0, 20)
-radarTitle.Position = UDim2.fromOffset(6, 4)
-radarTitle.BackgroundTransparency = 1
-radarTitle.Text = "РАДАР • КОМПАС"
-radarTitle.TextColor3 = THEME.gold
-radarTitle.Font = Enum.Font.GothamBold
-radarTitle.TextSize = 11
-radarTitle.TextXAlignment = Enum.TextXAlignment.Left
-radarTitle.ZIndex = 37
-radarTitle.Parent = radarCard
+local radarHeader = Instance.new("TextLabel")
+radarHeader.Size = UDim2.new(1, 0, 0, 18)
+radarHeader.Position = UDim2.fromOffset(0, 3)
+radarHeader.BackgroundTransparency = 1
+radarHeader.Text = "MAP"
+radarHeader.TextColor3 = THEME.gold
+radarHeader.Font = Enum.Font.GothamBold
+radarHeader.TextSize = 10
+radarHeader.ZIndex = 37
+radarHeader.Parent = radarCard
 
-local radarBody = Instance.new("TextLabel")
-radarBody.Size = UDim2.new(1, -12, 1, -26)
-radarBody.Position = UDim2.fromOffset(6, 22)
-radarBody.BackgroundTransparency = 1
-radarBody.TextWrapped = true
-radarBody.TextXAlignment = Enum.TextXAlignment.Left
-radarBody.TextYAlignment = Enum.TextYAlignment.Top
-radarBody.Font = Enum.Font.Code
-radarBody.TextSize = 10
-radarBody.TextColor3 = THEME.text
-radarBody.Text = "Ожидание данных..."
-radarBody.ZIndex = 37
-radarBody.Parent = radarCard
+local radarMap = Instance.new("Frame")
+radarMap.Name = "MapArea"
+radarMap.AnchorPoint = Vector2.new(0.5, 0)
+radarMap.Position = UDim2.new(0.5, 0, 0, 20)
+radarMap.Size = UDim2.fromOffset(RADAR_SIZE - 12, RADAR_SIZE - 12)
+radarMap.BackgroundColor3 = Color3.fromRGB(10, 14, 24)
+radarMap.BackgroundTransparency = 0.2
+radarMap.BorderSizePixel = 0
+radarMap.ZIndex = 37
+radarMap.Parent = radarCard
+roundCorner(radarMap, 999)
+addStroke(radarMap, THEME.emerald, 1, 0.65)
+
+-- Кольца дальности
+local ringMid = Instance.new("Frame")
+ringMid.AnchorPoint = Vector2.new(0.5, 0.5)
+ringMid.Position = UDim2.fromScale(0.5, 0.5)
+ringMid.Size = UDim2.fromScale(0.52, 0.52)
+ringMid.BackgroundTransparency = 1
+ringMid.ZIndex = 37
+ringMid.Parent = radarMap
+roundCorner(ringMid, 999)
+addStroke(ringMid, THEME.muted, 1, 0.85)
+
+-- Центр (игрок)
+local radarSelf = Instance.new("Frame")
+radarSelf.AnchorPoint = Vector2.new(0.5, 0.5)
+radarSelf.Position = UDim2.fromScale(0.5, 0.5)
+radarSelf.Size = UDim2.fromOffset(10, 10)
+radarSelf.BackgroundColor3 = THEME.emeraldGlow
+radarSelf.BorderSizePixel = 0
+radarSelf.ZIndex = 40
+radarSelf.Parent = radarMap
+roundCorner(radarSelf, 999)
+
+local radarDir = Instance.new("Frame")
+radarDir.AnchorPoint = Vector2.new(0.5, 1)
+radarDir.Position = UDim2.new(0.5, 0, 0.5, -2)
+radarDir.Size = UDim2.fromOffset(3, 18)
+radarDir.BackgroundColor3 = THEME.emeraldGlow
+radarDir.BackgroundTransparency = 0.25
+radarDir.BorderSizePixel = 0
+radarDir.ZIndex = 39
+radarDir.Parent = radarMap
+
+-- Пул точек миникарты (без создания новых каждый кадр)
+local radarBlipPool: { Frame } = {}
+local function getRadarBlip(i: number): Frame
+	local b = radarBlipPool[i]
+	if not b then
+		b = Instance.new("Frame")
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.BorderSizePixel = 0
+		b.ZIndex = 38
+		b.Parent = radarMap
+		roundCorner(b, 999)
+		radarBlipPool[i] = b
+	end
+	b.Visible = true
+	return b
+end
+
+local function hideRadarBlips(fromIdx: number)
+	for i = fromIdx, #radarBlipPool do
+		radarBlipPool[i].Visible = false
+	end
+end
 
 -- Мобильная панель управления Free Cam
 local freeCamPad = Instance.new("Frame")
@@ -1187,6 +1248,23 @@ local function pushConsole(tag: string, msg: string)
 	state.consoleDirty = true
 end
 
+local function detectPlayerRole(plr: Player): string
+	local char = plr.Character
+	local bp = plr:FindFirstChildOfClass("Backpack")
+	local function checkContainer(container: Instance?): string?
+		if not container then return nil end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") then
+				local low = string.lower(item.Name)
+				if low == "knife" or string.find(low, "knife", 1, true) then return "Murderer" end
+				if low == "gun" or low == "revolver" or string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then return "Sheriff" end
+			end
+		end
+		return nil
+	end
+	return checkContainer(char) or checkContainer(bp) or "Innocent"
+end
+
 local function flushConsoleUi(force: boolean?)
 	if not state.elevated then return end
 	local now = os.clock()
@@ -1200,23 +1278,8 @@ local function flushConsoleUi(force: boolean?)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local char = plr.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if char and hum and hum.Health > 0 then
-			alive += 1
-		end
-		local role = "Innocent"
-		local bp = plr:FindFirstChildOfClass("Backpack")
-		local function scan(c: Instance?)
-			if not c then return end
-			for _, it in ipairs(c:GetChildren()) do
-				if it:IsA("Tool") then
-					local low = string.lower(it.Name)
-					if string.find(low, "knife", 1, true) then role = "Murderer" end
-					if string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then role = "Sheriff" end
-				end
-			end
-		end
-		scan(char)
-		scan(bp)
+		if char and hum and hum.Health > 0 then alive += 1 end
+		local role = detectPlayerRole(plr)
 		if role == "Murderer" then murderers += 1 end
 		if role == "Sheriff" then sheriffs += 1 end
 	end
@@ -1244,12 +1307,7 @@ local function flushConsoleUi(force: boolean?)
 
 	local funcsText = #activeFuncs > 0 and table.concat(activeFuncs, ", ") or "нет"
 	consoleSummaryLbl.Text = string.format("Живых:%d/%d | Уб:%d Шер:%d | Актив: %s", alive, #Players:GetPlayers(), murderers, sheriffs, funcsText)
-
-	if #state.consoleLogs == 0 then
-		consoleText.Text = "[console] Лог пуст."
-	else
-		consoleText.Text = table.concat(state.consoleLogs, "\n")
-	end
+	consoleText.Text = (#state.consoleLogs == 0) and "[console] Лог пуст." or table.concat(state.consoleLogs, "\n")
 end
 
 local function generateTempCode(): string
@@ -1298,17 +1356,12 @@ local function issueTempKey(rawCode: string, daysText: string)
 		return
 	end
 	local code = string.gsub(rawCode, "%s+", "")
-	if code == "" then
-		code = generateTempCode()
-	end
-	local days = tonumber(daysText) or 1
-	days = math.clamp(math.floor(days), 1, 3650)
-
+	if code == "" then code = generateTempCode() end
+	local days = math.clamp(math.floor(tonumber(daysText) or 1), 1, 3650)
 	local h = hashKey(code)
 	local expiresAt = os.time() + (days * 86400)
 	local label = string.format("до %s (%dд)", os.date("%d.%m %H:%M", expiresAt), days)
 	state.tempKeys[h] = { expiresAt = expiresAt, label = label }
-
 	copyToClipboard(string.format("KEY=%s | DAYS=%d", code, days))
 	pushConsole("KEY", string.format("Выдан временный ключ на %d дн. (#%d)", days, h))
 	statusLbl.Text = string.format("Ключ выдан на %d дн. (скопирован)", days)
@@ -1340,23 +1393,6 @@ local function clearCoinEsp()
 	end
 end
 
-local function detectPlayerRole(plr: Player): string
-	local char = plr.Character
-	local bp = plr:FindFirstChildOfClass("Backpack")
-	local function checkContainer(container: Instance?): string?
-		if not container then return nil end
-		for _, item in ipairs(container:GetChildren()) do
-			if item:IsA("Tool") then
-				local low = string.lower(item.Name)
-				if low == "knife" or string.find(low, "knife", 1, true) then return "Murderer" end
-				if low == "gun" or low == "revolver" or string.find(low, "gun", 1, true) or string.find(low, "revolver", 1, true) then return "Sheriff" end
-			end
-		end
-		return nil
-	end
-	return checkContainer(char) or checkContainer(bp) or "Innocent"
-end
-
 local function restoreInvisibility()
 	for inst, origTransp in pairs(state.savedVisibilityParts) do
 		if inst and inst.Parent then
@@ -1380,35 +1416,19 @@ local function restoreInvisibility()
 end
 
 local function applyInvisibility(char: Model?, enabled: boolean)
-	if not enabled then
-		restoreInvisibility()
-		return
-	end
+	if not enabled then restoreInvisibility(); return end
 	if not char then return end
-
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if hum and state.savedHumanoidDisplay == nil then
-		state.savedHumanoidDisplay = {
-			hum = hum,
-			nameDist = hum.NameDisplayDistance,
-			healthDist = hum.HealthDisplayDistance,
-		}
+		state.savedHumanoidDisplay = { hum = hum, nameDist = hum.NameDisplayDistance, healthDist = hum.HealthDisplayDistance }
 		pcall(function()
 			hum.NameDisplayDistance = Enum.HumanoidDisplayDistanceType.None
 			hum.HealthDisplayDistance = Enum.HumanoidDisplayDistanceType.None
 		end)
 	end
-
 	for _, desc in ipairs(char:GetDescendants()) do
-		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
-			if state.savedVisibilityParts[desc] == nil then
-				state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier
-			end
-			pcall(function() desc.LocalTransparencyModifier = 1 end)
-		elseif desc:IsA("Decal") then
-			if state.savedVisibilityParts[desc] == nil then
-				state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier
-			end
+		if (desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart") or desc:IsA("Decal") then
+			if state.savedVisibilityParts[desc] == nil then state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier end
 			pcall(function() desc.LocalTransparencyModifier = 1 end)
 		end
 	end
@@ -1436,7 +1456,6 @@ local function updateKnifeReach()
 	local char = localPlayer.Character
 	local bp = localPlayer:FindFirstChildOfClass("Backpack")
 	local activeParts = {} :: { [BasePart]: boolean }
-
 	local function processContainer(container: Instance?)
 		if not container then return end
 		for _, tool in ipairs(container:GetChildren()) do
@@ -1462,10 +1481,8 @@ local function updateKnifeReach()
 			end
 		end
 	end
-
 	processContainer(char)
 	processContainer(bp)
-
 	for part, origSize in pairs(state.savedKnifeSizes) do
 		if not activeParts[part] then
 			if part and part.Parent then
@@ -1484,7 +1501,7 @@ end
 local function refreshEsp()
 	if state.espRefreshing then return end
 	state.espRefreshing = true
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		if not state.unlocked or CFG.PanicHideEnabled or not CFG.EspEnabled then
 			clearAllEsp()
 			return
@@ -1525,7 +1542,7 @@ local function refreshEsp()
 		end
 	end)
 	state.espRefreshing = false
-	if not ok then warn("[MM2 ESP]", err) end
+	if not ok then clearAllEsp() end
 end
 
 local function isCoinIgnored(coin: BasePart, now: number): boolean
@@ -1551,9 +1568,7 @@ local function getCoinContainers(now: number): { Instance }
 		table.clear(state.coinContainers)
 		for _, container in ipairs(Workspace:GetChildren()) do
 			local coinFolder = container:FindFirstChild("CoinContainer")
-			if coinFolder then
-				table.insert(state.coinContainers, coinFolder)
-			end
+			if coinFolder then table.insert(state.coinContainers, coinFolder) end
 		end
 	end
 	return state.coinContainers
@@ -1566,37 +1581,51 @@ local function refreshCoinEsp(now: number)
 		if not state.unlocked or CFG.PanicHideEnabled or not CFG.CoinEspEnabled then
 			clearCoinEsp()
 			state.lastCoinCount = 0
+			table.clear(state.cachedCoins)
 			return
 		end
-		local activeCoins = {} :: { [BasePart]: boolean }
-		local count = 0
+		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local candidates: { { part: BasePart, dist: number } } = {}
+		local total = 0
+
 		for _, coinFolder in ipairs(getCoinContainers(now)) do
 			if coinFolder.Parent then
 				for _, item in ipairs(coinFolder:GetChildren()) do
 					local coinPart = isCoinCandidate(item) or item:FindFirstChildWhichIsA("BasePart", true)
 					if coinPart and coinPart:IsA("BasePart") and coinPart.Parent and coinPart.Transparency < 0.95 then
-						count += 1
-						if count <= 80 then
-							activeCoins[coinPart] = true
-							local box = state.coinBoxes[coinPart]
-							if not box or not box.Parent then
-								box = Instance.new("BoxHandleAdornment")
-								box.Name = "_Mm2CoinEsp"
-								box.AlwaysOnTop = true
-								box.ZIndex = 5
-								box.Color3 = THEME.gold
-								box.Transparency = 0.35
-								box.Parent = guiParent
-								state.coinBoxes[coinPart] = box
-							end
-							box.Adornee = coinPart
-							box.Size = coinPart.Size + Vector3.new(0.4, 0.4, 0.4)
-						end
+						total += 1
+						local d = myRoot and (coinPart.Position - myRoot.Position).Magnitude or 0
+						table.insert(candidates, { part = coinPart, dist = d })
 					end
 				end
 			end
 		end
-		state.lastCoinCount = count
+
+		table.sort(candidates, function(a, b) return a.dist < b.dist end)
+		state.lastCoinCount = total
+		table.clear(state.cachedCoins)
+
+		local activeCoins = {} :: { [BasePart]: boolean }
+		local limit = math.min(#candidates, 35)
+		for i = 1, limit do
+			local coinPart = candidates[i].part
+			table.insert(state.cachedCoins, coinPart)
+			activeCoins[coinPart] = true
+			local box = state.coinBoxes[coinPart]
+			if not box or not box.Parent then
+				box = Instance.new("BoxHandleAdornment")
+				box.Name = "_Mm2CoinEsp"
+				box.AlwaysOnTop = true
+				box.ZIndex = 5
+				box.Color3 = THEME.gold
+				box.Transparency = 0.38
+				box.Parent = guiParent
+				state.coinBoxes[coinPart] = box
+			end
+			box.Adornee = coinPart
+			box.Size = coinPart.Size + Vector3.new(0.35, 0.35, 0.35)
+		end
+
 		for coin, box in pairs(state.coinBoxes) do
 			if not activeCoins[coin] or not coin.Parent then
 				if box then pcall(function() box:Destroy() end) end
@@ -1609,44 +1638,55 @@ local function refreshCoinEsp(now: number)
 end
 
 local function applyXray(enabled: boolean)
+	if state.xrayBusy then return end
+	state.xrayBusy = true
 	task.spawn(function()
-		if enabled then
-			local count = 0
-			for _, obj in ipairs(Workspace:GetDescendants()) do
-				if obj:IsA("BasePart") and obj.Anchored and obj.Transparency < 0.5 then
-					local isChar = Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model")) ~= nil
-					if not isChar and state.savedXrayParts[obj] == nil then
-						state.savedXrayParts[obj] = obj.LocalTransparencyModifier
-						obj.LocalTransparencyModifier = 0.65
-						count += 1
-						if count % 300 == 0 then task.wait() end
+		local ok = pcall(function()
+			if enabled then
+				local touched = 0
+				for _, folder in ipairs(Workspace:GetChildren()) do
+					if folder:IsA("Model") or folder:IsA("Folder") then
+						if not Players:GetPlayerFromCharacter(folder) and folder.Name ~= "CoinContainer" then
+							for _, obj in ipairs(folder:GetDescendants()) do
+								if obj:IsA("BasePart") and obj.Anchored and obj.Transparency < 0.45 and obj.Size.Magnitude > 14 then
+									if state.savedXrayParts[obj] == nil then
+										state.savedXrayParts[obj] = obj.LocalTransparencyModifier
+										obj.LocalTransparencyModifier = 0.68
+										touched += 1
+										if touched >= 900 then break end
+										if touched % 250 == 0 then task.wait() end
+									end
+								end
+							end
+						end
 					end
+					if touched >= 900 then break end
 				end
-			end
-		else
-			local count = 0
-			for part, orig in pairs(state.savedXrayParts) do
-				if part and part.Parent then
-					pcall(function() part.LocalTransparencyModifier = orig end)
+			else
+				local n = 0
+				for part, orig in pairs(state.savedXrayParts) do
+					if part and part.Parent then
+						pcall(function() part.LocalTransparencyModifier = orig end)
+					end
+					n += 1
+					if n % 250 == 0 then task.wait() end
 				end
-				count += 1
-				if count % 300 == 0 then task.wait() end
+				table.clear(state.savedXrayParts)
 			end
-			table.clear(state.savedXrayParts)
-		end
+		end)
+		if not ok then table.clear(state.savedXrayParts) end
+		state.xrayBusy = false
 	end)
 end
 
-local function applyAntiFling(enabled: boolean)
+local function applyAntiFling()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer and plr.Character then
-			for _, part in ipairs(plr.Character:GetDescendants()) do
-				if part:IsA("BasePart") then
+			for _, child in ipairs(plr.Character:GetChildren()) do
+				if child:IsA("BasePart") then
 					pcall(function()
-						if enabled then
-							part.CanCollide = false
-							part.AssemblyAngularVelocity = Vector3.zero
-						end
+						child.CanCollide = false
+						child.AssemblyAngularVelocity = Vector3.zero
 					end)
 				end
 			end
@@ -1663,9 +1703,7 @@ local function getSpectatePlayers(): { Player }
 		if plr ~= localPlayer then
 			local char = plr.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if char and hum and hum.Health > 0 then
-				table.insert(list, plr)
-			end
+			if char and hum and hum.Health > 0 then table.insert(list, plr) end
 		end
 	end
 	table.sort(list, function(a, b)
@@ -1705,11 +1743,7 @@ local function applyCameraToPlayer(plr: Player?)
 	local hum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
 	local root = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
 	cam.CameraType = Enum.CameraType.Custom
-	if hum then
-		cam.CameraSubject = hum
-	elseif root then
-		cam.CameraSubject = root
-	end
+	if hum then cam.CameraSubject = hum elseif root then cam.CameraSubject = root end
 end
 
 local function setFreeCam(enabled: boolean)
@@ -1742,14 +1776,11 @@ local function setFreeCam(enabled: boolean)
 		elseif root then
 			state.freeCamPos = root.Position + Vector3.new(0, 5, 0)
 		end
-
 		if hum then
 			state.freeCamSavedWalkSpeed = hum.WalkSpeed
 			state.freeCamSavedJumpPower = hum.JumpPower
 			state.freeCamSavedAutoRotate = hum.AutoRotate
-			hum.WalkSpeed = 0
-			hum.JumpPower = 0
-			hum.AutoRotate = false
+			hum.WalkSpeed = 0; hum.JumpPower = 0; hum.AutoRotate = false
 		end
 		if root then
 			root.Anchored = true
@@ -1765,10 +1796,7 @@ local function setFreeCam(enabled: boolean)
 			if state.freeCamSavedJumpPower ~= nil then hum.JumpPower = state.freeCamSavedJumpPower end
 			if state.freeCamSavedAutoRotate ~= nil then hum.AutoRotate = state.freeCamSavedAutoRotate end
 		end
-		state.freeCamSavedWalkSpeed = nil
-		state.freeCamSavedJumpPower = nil
-		state.freeCamSavedAutoRotate = nil
-
+		state.freeCamSavedWalkSpeed = nil; state.freeCamSavedJumpPower = nil; state.freeCamSavedAutoRotate = nil
 		if cam then
 			cam.CameraType = state.freeCamSavedCamType or Enum.CameraType.Custom
 			if hum then cam.CameraSubject = hum end
@@ -1788,11 +1816,9 @@ local function stepSpectate(delta: number)
 		statusLbl.Text = "Слежка: нет доступных игроков"
 		return
 	end
-
 	local curIdx = state.spectateTarget and table.find(pool, state.spectateTarget) or state.spectateIndex
 	local nextIdx = ((curIdx - 1 + delta) % #pool) + 1
 	if nextIdx < 1 then nextIdx += #pool end
-
 	state.spectateIndex = nextIdx
 	state.spectateTarget = pool[nextIdx]
 	applyCameraToPlayer(state.spectateTarget)
@@ -1810,33 +1836,17 @@ local function toggleSpectate()
 		pushConsole("SPEC", "Слежка выключена")
 		return
 	end
-
-	if CFG.FreeCamEnabled then
-		setFreeCam(false)
-		for _, fn in ipairs(togglePainters) do fn() end
-	end
-
+	if CFG.FreeCamEnabled then setFreeCam(false); for _, fn in ipairs(togglePainters) do fn() end end
 	state.spectateMode = "players"
 	stepSpectate(1)
 end
 
 local function teleportToPlayer(plr: Player)
-	if not plr or not plr.Parent then
-		statusLbl.Text = "ТП: игрок вышел"
-		return
-	end
+	if not plr or not plr.Parent then statusLbl.Text = "ТП: игрок вышел"; return end
 	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local targetRoot = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not myRoot or not targetRoot then
-		statusLbl.Text = "ТП: цель недоступна"
-		return
-	end
-
-	if CFG.FreeCamEnabled then
-		setFreeCam(false)
-		for _, fn in ipairs(togglePainters) do fn() end
-	end
-
+	if not myRoot or not targetRoot then statusLbl.Text = "ТП: цель недоступна"; return end
+	if CFG.FreeCamEnabled then setFreeCam(false); for _, fn in ipairs(togglePainters) do fn() end end
 	local dest = (targetRoot.CFrame * CFrame.new(0, 0, 3.2)).Position
 	myRoot.CFrame = CFrame.lookAt(dest, targetRoot.Position)
 	local roleRu = ROLE_LABELS_RU[detectPlayerRole(plr)] or "Игрок"
@@ -1846,45 +1856,24 @@ end
 
 local function refreshTpPlayerList()
 	for _, child in ipairs(tpList:GetChildren()) do
-		if child:IsA("TextButton") or child:IsA("TextLabel") then
-			child:Destroy()
-		end
+		if child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
 	end
-
 	local players = getSpectatePlayers()
 	if #players == 0 then
 		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 34)
-		empty.BackgroundTransparency = 1
-		empty.TextColor3 = THEME.muted
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 11
-		empty.Text = "Других игроков пока нет."
-		empty.ZIndex = 46
-		empty.Parent = tpList
+		empty.Size = UDim2.new(1, 0, 0, 34); empty.BackgroundTransparency = 1; empty.TextColor3 = THEME.muted
+		empty.Font = Enum.Font.Gotham; empty.TextSize = 11; empty.Text = "Других игроков пока нет."; empty.ZIndex = 46; empty.Parent = tpList
 		return
 	end
-
 	for _, plr in ipairs(players) do
 		local role = detectPlayerRole(plr)
 		local roleRu = ROLE_LABELS_RU[role] or role
 		local row = Instance.new("TextButton")
-		row.Size = UDim2.new(1, 0, 0, 38)
-		row.BackgroundColor3 = THEME.cardAlt
-		row.TextColor3 = ROLE_COLORS[role] or THEME.text
-		row.Font = Enum.Font.GothamBold
-		row.TextSize = 12
-		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.Text = string.format("  ТП -> %s  [%s]", plr.Name, roleRu)
-		row.ZIndex = 46
-		row.Parent = tpList
-		roundCorner(row, 8)
-		addStroke(row, ROLE_COLORS[role] or THEME.border, 1.0, 0.45)
-
-		row.MouseButton1Click:Connect(function()
-			teleportToPlayer(plr)
-			tpFrame.Visible = false
-		end)
+		row.Size = UDim2.new(1, 0, 0, 38); row.BackgroundColor3 = THEME.cardAlt; row.TextColor3 = ROLE_COLORS[role] or THEME.text
+		row.Font = Enum.Font.GothamBold; row.TextSize = 12; row.TextXAlignment = Enum.TextXAlignment.Left
+		row.Text = string.format("  ТП -> %s  [%s]", plr.Name, roleRu); row.ZIndex = 46; row.Parent = tpList
+		roundCorner(row, 8); addStroke(row, ROLE_COLORS[role] or THEME.border, 1.0, 0.45)
+		row.MouseButton1Click:Connect(function() teleportToPlayer(plr); tpFrame.Visible = false end)
 	end
 end
 
@@ -1899,9 +1888,7 @@ local function formatReasons(plr: Player): string
 	local data = state.flagged[plr]
 	if not data then return "подозрение" end
 	local parts = {}
-	for reason, hits in pairs(data.reasons) do
-		table.insert(parts, string.format("%s (%d)", reason, hits))
-	end
+	for reason, hits in pairs(data.reasons) do table.insert(parts, string.format("%s (%d)", reason, hits)) end
 	table.sort(parts)
 	return table.concat(parts, ", ")
 end
@@ -1910,9 +1897,7 @@ local function formatReasonNames(plr: Player): string
 	local data = state.flagged[plr]
 	if not data then return "Cheating" end
 	local names = {}
-	for reason in pairs(data.reasons) do
-		table.insert(names, reason)
-	end
+	for reason in pairs(data.reasons) do table.insert(names, reason) end
 	table.sort(names)
 	return #names > 0 and table.concat(names, ", ") or "Cheating"
 end
@@ -1922,138 +1907,70 @@ local function quickReportPlayer(plr: Player)
 	state.selectedSuspect = plr
 	local reasons = formatReasonNames(plr)
 	local text = string.format("Report %s (ID:%d) | Reasons: %s", plr.Name, plr.UserId, reasons)
-	if copyToClipboard(text) then
-		statusLbl.Text = string.format("Report скопирован: %s (%s)", plr.Name, reasons)
-	else
-		statusLbl.Text = string.format("Буфер недоступен: %s (%s)", plr.Name, reasons)
-	end
+	statusLbl.Text = copyToClipboard(text)
+		and string.format("Report скопирован: %s (%s)", plr.Name, reasons)
+		or string.format("Буфер недоступен: %s (%s)", plr.Name, reasons)
 end
 
 local function updateCheatBillboard(plr: Player)
 	if not state.unlocked or CFG.PanicHideEnabled or not CFG.CheaterScanEnabled or not state.flagged[plr] or not plr.Parent then
 		local existing = state.cheatBillboards[plr]
-		if existing then
-			pcall(function() existing:Destroy() end)
-			state.cheatBillboards[plr] = nil
-		end
+		if existing then pcall(function() existing:Destroy() end); state.cheatBillboards[plr] = nil end
 		return
 	end
-
 	local char = plr.Character
 	local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not head then return end
-
 	local bb = state.cheatBillboards[plr]
 	if not bb or not bb.Parent then
 		bb = Instance.new("BillboardGui")
-		bb.Name = "_Mm2CheaterTag"
-		bb.Size = UDim2.fromOffset(170, 40)
-		bb.StudsOffset = Vector3.new(0, 3.2, 0)
-		bb.AlwaysOnTop = true
-		bb.Parent = guiParent
-
+		bb.Name = "_Mm2CheaterTag"; bb.Size = UDim2.fromOffset(170, 40); bb.StudsOffset = Vector3.new(0, 3.2, 0)
+		bb.AlwaysOnTop = true; bb.Parent = guiParent
 		local lbl = Instance.new("TextLabel")
-		lbl.Name = "TagText"
-		lbl.Size = UDim2.fromScale(1, 1)
-		lbl.BackgroundColor3 = THEME.danger
-		lbl.BackgroundTransparency = 0.15
-		lbl.TextColor3 = THEME.text
-		lbl.Font = Enum.Font.GothamBold
-		lbl.TextSize = 11
-		lbl.TextWrapped = true
-		lbl.Parent = bb
+		lbl.Name = "TagText"; lbl.Size = UDim2.fromScale(1, 1); lbl.BackgroundColor3 = THEME.danger; lbl.BackgroundTransparency = 0.15
+		lbl.TextColor3 = THEME.text; lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 11; lbl.TextWrapped = true; lbl.Parent = bb
 		roundCorner(lbl, 6)
 		state.cheatBillboards[plr] = bb
 	end
-
 	bb.Adornee = head
 	local lbl = bb:FindFirstChild("TagText") :: TextLabel?
-	if lbl then
-		lbl.Text = string.format("ЧИТЕР: %s\n%s", plr.Name, formatReasonNames(plr))
-	end
+	if lbl then lbl.Text = string.format("ЧИТЕР: %s\n%s", plr.Name, formatReasonNames(plr)) end
 end
 
 local function refreshAllCheatBillboards()
-	if not state.unlocked or CFG.PanicHideEnabled or not CFG.CheaterScanEnabled then
-		clearCheatBillboards()
-		return
-	end
-	for plr in pairs(state.cheatBillboards) do
-		if not state.flagged[plr] or not plr.Parent then
-			updateCheatBillboard(plr)
-		end
-	end
-	for plr in pairs(state.flagged) do
-		updateCheatBillboard(plr)
-	end
+	if not state.unlocked or CFG.PanicHideEnabled or not CFG.CheaterScanEnabled then clearCheatBillboards(); return end
+	for plr in pairs(state.cheatBillboards) do if not state.flagged[plr] or not plr.Parent then updateCheatBillboard(plr) end end
+	for plr in pairs(state.flagged) do updateCheatBillboard(plr) end
 end
 
 local function renderCheatList()
 	for _, child in ipairs(cheatList:GetChildren()) do
-		if child:IsA("Frame") or child:IsA("TextButton") or child:IsA("TextLabel") then
-			child:Destroy()
-		end
+		if child:IsA("Frame") or child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
 	end
-
 	local count = 0
 	for plr in pairs(state.flagged) do
 		if plr and plr.Parent then
 			count += 1
 			local isSelected = (state.selectedSuspect == plr)
-
 			local rowHolder = Instance.new("Frame")
-			rowHolder.Size = UDim2.new(1, 0, 0, 44)
-			rowHolder.BackgroundTransparency = 1
-			rowHolder.ZIndex = 42
-			rowHolder.Parent = cheatList
-
+			rowHolder.Size = UDim2.new(1, 0, 0, 44); rowHolder.BackgroundTransparency = 1; rowHolder.ZIndex = 42; rowHolder.Parent = cheatList
 			local row = Instance.new("TextButton")
-			row.Size = UDim2.new(1, -78, 1, 0)
-			row.BackgroundColor3 = isSelected and THEME.danger or THEME.cardAlt
-			row.TextColor3 = THEME.text
-			row.Font = Enum.Font.GothamSemibold
-			row.TextSize = 11
-			row.TextWrapped = true
-			row.TextXAlignment = Enum.TextXAlignment.Left
-			row.Text = string.format("  %s: %s", plr.Name, formatReasons(plr))
-			row.ZIndex = 42
-			row.Parent = rowHolder
-			roundCorner(row, 8)
-
+			row.Size = UDim2.new(1, -78, 1, 0); row.BackgroundColor3 = isSelected and THEME.danger or THEME.cardAlt
+			row.TextColor3 = THEME.text; row.Font = Enum.Font.GothamSemibold; row.TextSize = 11; row.TextWrapped = true
+			row.TextXAlignment = Enum.TextXAlignment.Left; row.Text = string.format("  %s: %s", plr.Name, formatReasons(plr))
+			row.ZIndex = 42; row.Parent = rowHolder; roundCorner(row, 8)
 			local reportBtn = Instance.new("TextButton")
-			reportBtn.Size = UDim2.new(0, 72, 1, 0)
-			reportBtn.Position = UDim2.new(1, -72, 0, 0)
-			reportBtn.BackgroundColor3 = THEME.gold
-			reportBtn.TextColor3 = THEME.bg
-			reportBtn.Font = Enum.Font.GothamBold
-			reportBtn.TextSize = 12
-			reportBtn.Text = "Report"
-			reportBtn.ZIndex = 43
-			reportBtn.Parent = rowHolder
-			roundCorner(reportBtn, 8)
-
-			row.MouseButton1Click:Connect(function()
-				state.selectedSuspect = plr
-				renderCheatList()
-			end)
-
-			reportBtn.MouseButton1Click:Connect(function()
-				quickReportPlayer(plr)
-				renderCheatList()
-			end)
+			reportBtn.Size = UDim2.new(0, 72, 1, 0); reportBtn.Position = UDim2.new(1, -72, 0, 0)
+			reportBtn.BackgroundColor3 = THEME.gold; reportBtn.TextColor3 = THEME.bg; reportBtn.Font = Enum.Font.GothamBold
+			reportBtn.TextSize = 12; reportBtn.Text = "Report"; reportBtn.ZIndex = 43; reportBtn.Parent = rowHolder; roundCorner(reportBtn, 8)
+			row.MouseButton1Click:Connect(function() state.selectedSuspect = plr; renderCheatList() end)
+			reportBtn.MouseButton1Click:Connect(function() quickReportPlayer(plr); renderCheatList() end)
 		end
 	end
-
 	if count == 0 then
 		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 34)
-		empty.BackgroundTransparency = 1
-		empty.TextColor3 = THEME.muted
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 11
-		empty.Text = "Подозрительных игроков пока не найдено."
-		empty.ZIndex = 42
-		empty.Parent = cheatList
+		empty.Size = UDim2.new(1, 0, 0, 34); empty.BackgroundTransparency = 1; empty.TextColor3 = THEME.muted
+		empty.Font = Enum.Font.Gotham; empty.TextSize = 11; empty.Text = "Подозрительных игроков пока не найдено."; empty.ZIndex = 42; empty.Parent = cheatList
 	end
 end
 
@@ -2069,9 +1986,7 @@ local function applyNoclip(char: Model?, enabled: boolean)
 		end
 	elseif state.noclipActive then
 		state.noclipActive = false
-		for part, orig in pairs(state.savedParts) do
-			if part and part.Parent then part.CanCollide = orig end
-		end
+		for part, orig in pairs(state.savedParts) do if part and part.Parent then part.CanCollide = orig end end
 		table.clear(state.savedParts)
 	end
 end
@@ -2082,18 +1997,15 @@ local function applyLowGraphMode(enabled: boolean)
 			local count = 0
 			for _, obj in ipairs(Workspace:GetDescendants()) do
 				if obj:IsA("BasePart") and state.savedMaterial[obj] == nil then
-					state.savedMaterial[obj] = obj.Material
-					obj.Material = Enum.Material.SmoothPlastic
-					count += 1
-					if count % 250 == 0 then task.wait() end
+					state.savedMaterial[obj] = obj.Material; obj.Material = Enum.Material.SmoothPlastic
+					count += 1; if count % 250 == 0 then task.wait() end
 				end
 			end
 		else
 			local count = 0
 			for part, mat in pairs(state.savedMaterial) do
 				if part and part.Parent then part.Material = mat end
-				count += 1
-				if count % 250 == 0 then task.wait() end
+				count += 1; if count % 250 == 0 then task.wait() end
 			end
 			table.clear(state.savedMaterial)
 		end
@@ -2103,47 +2015,24 @@ end
 -- Тумблеры с мгновенным откликом UI
 local function makeToggle(parent: GuiObject, y: number, text: string, getter: () -> boolean, onChange: (boolean) -> ())
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -4, 0, 42)
-	btn.Position = UDim2.new(0, 0, 0, y)
-	btn.BorderSizePixel = 0
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 13
-	btn.TextColor3 = THEME.text
-	btn.ZIndex = 32
-	btn.Parent = parent
-	roundCorner(btn, 11)
-	local stroke = addStroke(btn, THEME.border, 1.2, 0.45)
-
+	btn.Size = UDim2.new(1, -4, 0, 42); btn.Position = UDim2.new(0, 0, 0, y); btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.GothamBold; btn.TextSize = 13; btn.TextColor3 = THEME.text; btn.ZIndex = 32; btn.Parent = parent
+	roundCorner(btn, 11); local stroke = addStroke(btn, THEME.border, 1.2, 0.45)
 	local function paintState(active: boolean)
 		if active then
-			btn.Text = text .. " • ВКЛ"
-			btn.BackgroundColor3 = THEME.emerald
-			stroke.Color = THEME.emeraldGlow
-			stroke.Transparency = 0.15
+			btn.Text = text .. " • ВКЛ"; btn.BackgroundColor3 = THEME.emerald; stroke.Color = THEME.emeraldGlow; stroke.Transparency = 0.15
 		else
-			btn.Text = text .. " • ВЫКЛ"
-			btn.BackgroundColor3 = THEME.card
-			stroke.Color = THEME.border
-			stroke.Transparency = 0.55
+			btn.Text = text .. " • ВЫКЛ"; btn.BackgroundColor3 = THEME.card; stroke.Color = THEME.border; stroke.Transparency = 0.55
 		end
 	end
-
-	local function repaint()
-		paintState(getter())
-	end
-
-	table.insert(togglePainters, repaint)
-	repaint()
-
+	local function repaint() paintState(getter()) end
+	table.insert(togglePainters, repaint); repaint()
 	btn.MouseButton1Click:Connect(function()
 		if not state.unlocked then return end
 		local nextVal = not getter()
 		paintState(nextVal)
 		pushConsole("FUNC", string.format("%s -> %s", text, nextVal and "ВКЛ" or "ВЫКЛ"))
-		task.defer(function()
-			onChange(nextVal)
-			for _, fn in ipairs(togglePainters) do fn() end
-		end)
+		task.defer(function() onChange(nextVal); for _, fn in ipairs(togglePainters) do fn() end end)
 	end)
 	return btn
 end
@@ -2161,9 +2050,7 @@ makeToggle(mainPage, 50, "Жёсткий авто-фарм (ТП)", function() r
 	statusLbl.Text = v and "Статус: жёсткий ТП по монеткам" or "Статус: жёсткий фарм выкл"
 end)
 
-makeToggle(mainPage, 100, "Бесконечный прыжок", function() return CFG.InfJumpEnabled end, function(v)
-	CFG.InfJumpEnabled = v
-end)
+makeToggle(mainPage, 100, "Бесконечный прыжок", function() return CFG.InfJumpEnabled end, function(v) CFG.InfJumpEnabled = v end)
 
 makeToggle(mainPage, 150, "Авто-охота (Шериф/Убийца)", function() return CFG.AutoRoleHuntEnabled end, function(v)
 	CFG.AutoRoleHuntEnabled = v
@@ -2171,8 +2058,7 @@ makeToggle(mainPage, 150, "Авто-охота (Шериф/Убийца)", funct
 end)
 
 makeToggle(mainPage, 200, "Невидимость", function() return CFG.InvisibleEnabled end, function(v)
-	CFG.InvisibleEnabled = v
-	applyInvisibility(localPlayer.Character, v)
+	CFG.InvisibleEnabled = v; applyInvisibility(localPlayer.Character, v)
 	statusLbl.Text = v and "Статус: невидимость ВКЛ (локально)" or "Статус: невидимость ВЫКЛ"
 end)
 
@@ -2182,147 +2068,69 @@ makeToggle(mainPage, 250, "Полёт (Fly)", function() return CFG.FlyEnabled e
 	if hum then hum.PlatformStand = false end
 end)
 
-makeToggle(mainPage, 300, "Free Cam", function() return CFG.FreeCamEnabled end, function(v)
-	setFreeCam(v)
-end)
+makeToggle(mainPage, 300, "Free Cam", function() return CFG.FreeCamEnabled end, function(v) setFreeCam(v) end)
 
 makeToggle(mainPage, 350, "Сквозь стены (Noclip)", function() return CFG.NoclipEnabled end, function(v)
-	CFG.NoclipEnabled = v
-	if not v then applyNoclip(localPlayer.Character, false) end
+	CFG.NoclipEnabled = v; if not v then applyNoclip(localPlayer.Character, false) end
 end)
 
 makeToggle(mainPage, 400, "ВХ (Роли)", function() return CFG.EspEnabled end, function(v)
-	CFG.EspEnabled = v
-	state.lastEspClock = os.clock()
-	task.defer(refreshEsp)
+	CFG.EspEnabled = v; state.lastEspClock = os.clock(); task.defer(refreshEsp)
 end)
 
 makeToggle(mainPage, 450, "FOV Автоприцел", function() return CFG.FovAimEnabled end, function(v)
-	CFG.FovAimEnabled = v
-	fovCircle.Visible = v and not CFG.PanicHideEnabled
-	if not v then
-		state.lockedTarget = nil
-		targetLbl.Text = "Цель FOV: нет"
-	end
+	CFG.FovAimEnabled = v; fovCircle.Visible = v and not CFG.PanicHideEnabled
+	if not v then state.lockedTarget = nil; targetLbl.Text = "Цель FOV: нет" end
 end)
 
 makeToggle(mainPage, 500, "Поиск читеров", function() return CFG.CheaterScanEnabled end, function(v)
-	CFG.CheaterScanEnabled = v
-	cheatFrame.Visible = v
+	CFG.CheaterScanEnabled = v; cheatFrame.Visible = v
 	if v then table.clear(state.playerSamples) end
-	task.defer(function()
-		refreshAllCheatBillboards()
-		if v then renderCheatList() end
-	end)
+	task.defer(function() refreshAllCheatBillboards(); if v then renderCheatList() end end)
 end)
 
 makeToggle(mainPage, 550, "Анти-АФК", function() return CFG.AntiAfkEnabled end, function(v)
-	CFG.AntiAfkEnabled = v
-	statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
+	CFG.AntiAfkEnabled = v; statusLbl.Text = v and "Статус: Анти-АФК включён" or "Статус: Анти-АФК выключен"
 end)
 
 local gunTpBtn = Instance.new("TextButton")
-gunTpBtn.Size = UDim2.new(1, -4, 0, 42)
-gunTpBtn.Position = UDim2.new(0, 0, 0, 600)
-gunTpBtn.BackgroundColor3 = THEME.blue
-gunTpBtn.TextColor3 = THEME.text
-gunTpBtn.Font = Enum.Font.GothamBold
-gunTpBtn.TextSize = 13
-gunTpBtn.Text = "Безопасный ТП к оружию"
-gunTpBtn.ZIndex = 32
-gunTpBtn.Parent = mainPage
-roundCorner(gunTpBtn, 11)
+gunTpBtn.Size = UDim2.new(1, -4, 0, 42); gunTpBtn.Position = UDim2.new(0, 0, 0, 600); gunTpBtn.BackgroundColor3 = THEME.blue
+gunTpBtn.TextColor3 = THEME.text; gunTpBtn.Font = Enum.Font.GothamBold; gunTpBtn.TextSize = 13; gunTpBtn.Text = "Безопасный ТП к оружию"; gunTpBtn.ZIndex = 32; gunTpBtn.Parent = mainPage; roundCorner(gunTpBtn, 11)
 
 local fireBtn = Instance.new("TextButton")
-fireBtn.Size = UDim2.new(1, -4, 0, 42)
-fireBtn.Position = UDim2.new(0, 0, 0, 650)
-fireBtn.BackgroundColor3 = THEME.gold
-fireBtn.TextColor3 = THEME.bg
-fireBtn.Font = Enum.Font.GothamBold
-fireBtn.TextSize = 13
-fireBtn.Text = "Выстрел / Бросок в цель"
-fireBtn.ZIndex = 32
-fireBtn.Parent = mainPage
-roundCorner(fireBtn, 11)
+fireBtn.Size = UDim2.new(1, -4, 0, 42); fireBtn.Position = UDim2.new(0, 0, 0, 650); fireBtn.BackgroundColor3 = THEME.gold
+fireBtn.TextColor3 = THEME.bg; fireBtn.Font = Enum.Font.GothamBold; fireBtn.TextSize = 13; fireBtn.Text = "Выстрел / Бросок в цель"; fireBtn.ZIndex = 32; fireBtn.Parent = mainPage; roundCorner(fireBtn, 11)
 
 spectateBtn = Instance.new("TextButton")
-spectateBtn.Size = UDim2.new(1, -4, 0, 42)
-spectateBtn.Position = UDim2.new(0, 0, 0, 700)
-spectateBtn.TextColor3 = THEME.text
-spectateBtn.Font = Enum.Font.GothamBold
-spectateBtn.TextSize = 13
-spectateBtn.ZIndex = 32
-spectateBtn.Parent = mainPage
-roundCorner(spectateBtn, 11)
-syncSpectateUi()
+spectateBtn.Size = UDim2.new(1, -4, 0, 42); spectateBtn.Position = UDim2.new(0, 0, 0, 700)
+spectateBtn.TextColor3 = THEME.text; spectateBtn.Font = Enum.Font.GothamBold; spectateBtn.TextSize = 13; spectateBtn.ZIndex = 32; spectateBtn.Parent = mainPage; roundCorner(spectateBtn, 11); syncSpectateUi()
 
 local tpKillBtn = Instance.new("TextButton")
-tpKillBtn.Size = UDim2.new(1, -4, 0, 42)
-tpKillBtn.Position = UDim2.new(0, 0, 0, 750)
-tpKillBtn.BackgroundColor3 = THEME.danger
-tpKillBtn.TextColor3 = THEME.text
-tpKillBtn.Font = Enum.Font.GothamBold
-tpKillBtn.TextSize = 13
-tpKillBtn.Text = "ТП и убить цель"
-tpKillBtn.ZIndex = 32
-tpKillBtn.Parent = mainPage
-roundCorner(tpKillBtn, 11)
+tpKillBtn.Size = UDim2.new(1, -4, 0, 42); tpKillBtn.Position = UDim2.new(0, 0, 0, 750); tpKillBtn.BackgroundColor3 = THEME.danger
+tpKillBtn.TextColor3 = THEME.text; tpKillBtn.Font = Enum.Font.GothamBold; tpKillBtn.TextSize = 13; tpKillBtn.Text = "ТП и убить цель"; tpKillBtn.ZIndex = 32; tpKillBtn.Parent = mainPage; roundCorner(tpKillBtn, 11)
 
 local tpPlayerBtn = Instance.new("TextButton")
-tpPlayerBtn.Size = UDim2.new(1, -4, 0, 42)
-tpPlayerBtn.Position = UDim2.new(0, 0, 0, 800)
-tpPlayerBtn.BackgroundColor3 = THEME.cardAlt
-tpPlayerBtn.TextColor3 = THEME.text
-tpPlayerBtn.Font = Enum.Font.GothamBold
-tpPlayerBtn.TextSize = 13
-tpPlayerBtn.Text = "ТП к игроку (список)"
-tpPlayerBtn.ZIndex = 32
-tpPlayerBtn.Parent = mainPage
-roundCorner(tpPlayerBtn, 11)
-addStroke(tpPlayerBtn, THEME.blue, 1, 0.45)
+tpPlayerBtn.Size = UDim2.new(1, -4, 0, 42); tpPlayerBtn.Position = UDim2.new(0, 0, 0, 800); tpPlayerBtn.BackgroundColor3 = THEME.cardAlt
+tpPlayerBtn.TextColor3 = THEME.text; tpPlayerBtn.Font = Enum.Font.GothamBold; tpPlayerBtn.TextSize = 13; tpPlayerBtn.Text = "ТП к игроку (список)"; tpPlayerBtn.ZIndex = 32; tpPlayerBtn.Parent = mainPage; roundCorner(tpPlayerBtn, 11); addStroke(tpPlayerBtn, THEME.blue, 1, 0.45)
 
 makeToggle(mainPage, 850, "Жёсткий режим", function() return CFG.HardModeEnabled end, function(v)
 	CFG.HardModeEnabled = v
-	if v then
-		CFG.HardFarmTpEnabled = false
-		CFG.AutoRoleHuntEnabled = false
-		if CFG.FreeCamEnabled then setFreeCam(false) end
-		statusLbl.Text = "Жёсткий режим: ВКЛ (авто-оружие + ТП + атака)"
-	else
-		statusLbl.Text = "Жёсткий режим: ВЫКЛ"
-	end
+	if v then CFG.HardFarmTpEnabled = false; CFG.AutoRoleHuntEnabled = false; if CFG.FreeCamEnabled then setFreeCam(false) end; statusLbl.Text = "Жёсткий режим: ВКЛ"
+	else statusLbl.Text = "Жёсткий режим: ВЫКЛ" end
 end)
 
 makeToggle(mainPage, 900, "Увеличенный радиус ножа", function() return CFG.KnifeReachEnabled end, function(v)
-	CFG.KnifeReachEnabled = v
-	state.lastReachClock = 0
-	updateKnifeReach()
+	CFG.KnifeReachEnabled = v; state.lastReachClock = 0; updateKnifeReach()
 	statusLbl.Text = v and string.format("Радиус ножа: %d studs (Убийца)", CFG.KnifeReachStuds) or "Радиус ножа: стандарт"
 end)
 
-spectateBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then return end
-	toggleSpectate()
-end)
-
+spectateBtn.MouseButton1Click:Connect(function() if not state.unlocked then return end; toggleSpectate() end)
 specPrevBtn.MouseButton1Click:Connect(function() stepSpectate(-1) end)
 specNextBtn.MouseButton1Click:Connect(function() stepSpectate(1) end)
-
 specExitBtn.MouseButton1Click:Connect(function()
-	state.spectateMode = "off"
-	state.spectateTarget = nil
-	applyCameraToPlayer(nil)
-	syncSpectateUi()
-	statusLbl.Text = "Слежка выключена"
-	pushConsole("SPEC", "Слежка выключена")
+	state.spectateMode = "off"; state.spectateTarget = nil; applyCameraToPlayer(nil); syncSpectateUi(); statusLbl.Text = "Слежка выключена"
 end)
-
-tpPlayerBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then return end
-	refreshTpPlayerList()
-	tpFrame.Visible = not tpFrame.Visible
-end)
-
+tpPlayerBtn.MouseButton1Click:Connect(function() if not state.unlocked then return end; refreshTpPlayerList(); tpFrame.Visible = not tpFrame.Visible end)
 tpRefreshBtn.MouseButton1Click:Connect(refreshTpPlayerList)
 tpCloseBtn.MouseButton1Click:Connect(function() tpFrame.Visible = false end)
 
@@ -2330,191 +2138,106 @@ tpCloseBtn.MouseButton1Click:Connect(function() tpFrame.Visible = false end)
 fcFwdBtn.MouseButton1Down:Connect(function() state.freeCamMobileMove = 1 end)
 fcFwdBtn.MouseButton1Up:Connect(function() state.freeCamMobileMove = 0 end)
 fcFwdBtn.MouseLeave:Connect(function() if state.freeCamMobileMove == 1 then state.freeCamMobileMove = 0 end end)
-
 fcBackBtn.MouseButton1Down:Connect(function() state.freeCamMobileMove = -1 end)
 fcBackBtn.MouseButton1Up:Connect(function() state.freeCamMobileMove = 0 end)
 fcBackBtn.MouseLeave:Connect(function() if state.freeCamMobileMove == -1 then state.freeCamMobileMove = 0 end end)
-
 fcUpBtn.MouseButton1Down:Connect(function() state.freeCamMobileVert = 1 end)
 fcUpBtn.MouseButton1Up:Connect(function() state.freeCamMobileVert = 0 end)
 fcUpBtn.MouseLeave:Connect(function() if state.freeCamMobileVert == 1 then state.freeCamMobileVert = 0 end end)
-
 fcDownBtn.MouseButton1Down:Connect(function() state.freeCamMobileVert = -1 end)
 fcDownBtn.MouseButton1Up:Connect(function() state.freeCamMobileVert = 0 end)
 fcDownBtn.MouseLeave:Connect(function() if state.freeCamMobileVert == -1 then state.freeCamMobileVert = 0 end end)
-
 fcBoostBtn.MouseButton1Click:Connect(function()
 	state.freeCamMobileBoost = not state.freeCamMobileBoost
 	fcBoostBtn.BackgroundColor3 = state.freeCamMobileBoost and THEME.emerald or THEME.cardAlt
 end)
-
-fcExitBtn.MouseButton1Click:Connect(function()
-	setFreeCam(false)
-	for _, fn in ipairs(togglePainters) do fn() end
-end)
+fcExitBtn.MouseButton1Click:Connect(function() setFreeCam(false); for _, fn in ipairs(togglePainters) do fn() end end)
 
 -- Вкладка Админ
 makeToggle(adminPage, 0, "Паника (Скрыть ESP/FOV)", function() return CFG.PanicHideEnabled end, function(v)
-	CFG.PanicHideEnabled = v
-	fovCircle.Visible = (not v) and CFG.FovAimEnabled
-	task.defer(function()
-		refreshEsp()
-		refreshCoinEsp(os.clock())
-		refreshAllCheatBillboards()
-	end)
+	CFG.PanicHideEnabled = v; fovCircle.Visible = (not v) and CFG.FovAimEnabled
+	task.defer(function() refreshEsp(); refreshCoinEsp(os.clock()); refreshAllCheatBillboards() end)
 end)
 
-makeToggle(adminPage, 50, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v)
-	CFG.AutoGunAlertEnabled = v
-end)
+makeToggle(adminPage, 50, "Радар дропа оружия", function() return CFG.AutoGunAlertEnabled end, function(v) CFG.AutoGunAlertEnabled = v end)
 
 makeToggle(adminPage, 100, "Авто-подбор дропа", function() return CFG.AutoPickupGunEnabled end, function(v)
-	CFG.AutoPickupGunEnabled = v
-	statusLbl.Text = v and "Авто-подбор оружия: ВКЛ" or "Авто-подбор оружия: ВЫКЛ"
+	CFG.AutoPickupGunEnabled = v; statusLbl.Text = v and "Авто-подбор оружия: ВКЛ" or "Авто-подбор оружия: ВЫКЛ"
 end)
 
 makeToggle(adminPage, 150, "Буст FPS (Упростить мир)", function() return CFG.LowGraphModeEnabled end, function(v)
-	CFG.LowGraphModeEnabled = v
-	applyLowGraphMode(v)
+	CFG.LowGraphModeEnabled = v; applyLowGraphMode(v)
 end)
 
 makeToggle(adminPage, 200, "ESP Строб (Локально)", function() return CFG.StrobeEspEnabled end, function(v)
-	CFG.StrobeEspEnabled = v
-	task.defer(refreshEsp)
+	CFG.StrobeEspEnabled = v; task.defer(refreshEsp)
 end)
 
 makeToggle(adminPage, 250, "Анти-убийца (Опасная зона)", function() return CFG.AntiKillerEnabled end, function(v)
-	CFG.AntiKillerEnabled = v
-	if not v then dangerBorder.Transparency = 1 end
+	CFG.AntiKillerEnabled = v; if not v then dangerBorder.Transparency = 1 end
 end)
 
-makeToggle(adminPage, 300, "Coin ESP (Монеты)", function() return CFG.CoinEspEnabled end, function(v)
-	CFG.CoinEspEnabled = v
-	state.lastCoinEspClock = 0
-	task.defer(function() refreshCoinEsp(os.clock()) end)
+makeToggle(adminPage, 300, "Coin ESP (Топ-35)", function() return CFG.CoinEspEnabled end, function(v)
+	CFG.CoinEspEnabled = v; state.lastCoinEspClock = 0; task.defer(function() refreshCoinEsp(os.clock()) end)
 end)
 
-makeToggle(adminPage, 350, "Анти-флинг", function() return CFG.AntiFlingEnabled end, function(v)
-	CFG.AntiFlingEnabled = v
-	if v then applyAntiFling(true) end
+makeToggle(adminPage, 350, "Анти-флинг (Lite)", function() return CFG.AntiFlingEnabled end, function(v)
+	CFG.AntiFlingEnabled = v; if v then applyAntiFling() end
 end)
 
-makeToggle(adminPage, 400, "Мини-радар (Компас)", function() return CFG.RadarEnabled end, function(v)
-	CFG.RadarEnabled = v
-	radarCard.Visible = v and state.unlocked
+makeToggle(adminPage, 400, "Миникарта (2D-радар)", function() return CFG.RadarEnabled end, function(v)
+	CFG.RadarEnabled = v; radarCard.Visible = v and state.unlocked
 end)
 
-makeToggle(adminPage, 450, "X-Ray (Прозрачные стены)", function() return CFG.XrayEnabled end, function(v)
-	CFG.XrayEnabled = v
-	applyXray(v)
+makeToggle(adminPage, 450, "X-Ray (Lite)", function() return CFG.XrayEnabled end, function(v)
+	CFG.XrayEnabled = v; applyXray(v)
 end)
 
 local shakeBtn = Instance.new("TextButton")
-shakeBtn.Size = UDim2.new(1, -4, 0, 40)
-shakeBtn.Position = UDim2.new(0, 0, 0, 502)
-shakeBtn.BackgroundColor3 = THEME.cardAlt
-shakeBtn.TextColor3 = THEME.gold
-shakeBtn.Font = Enum.Font.GothamBold
-shakeBtn.TextSize = 12
-shakeBtn.Text = "Тряска камеры (Локально 1.5с)"
-shakeBtn.ZIndex = 32
-shakeBtn.Parent = adminPage
-roundCorner(shakeBtn, 10)
-addStroke(shakeBtn, THEME.gold, 1, 0.5)
+shakeBtn.Size = UDim2.new(1, -4, 0, 40); shakeBtn.Position = UDim2.new(0, 0, 0, 502); shakeBtn.BackgroundColor3 = THEME.cardAlt
+shakeBtn.TextColor3 = THEME.gold; shakeBtn.Font = Enum.Font.GothamBold; shakeBtn.TextSize = 12; shakeBtn.Text = "Тряска камеры (Локально 1.5с)"; shakeBtn.ZIndex = 32; shakeBtn.Parent = adminPage; roundCorner(shakeBtn, 10); addStroke(shakeBtn, THEME.gold, 1, 0.5)
 shakeBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
-	state.shakeUntil = os.clock() + 1.5
-	statusLbl.Text = "Тест: локальная тряска камеры"
-	pushConsole("TEST", "Тряска камеры 1.5с")
+	state.shakeUntil = os.clock() + 1.5; statusLbl.Text = "Тест: локальная тряска камеры"; pushConsole("TEST", "Тряска камеры 1.5с")
 end)
 
 local flashBtn = Instance.new("TextButton")
-flashBtn.Size = UDim2.new(1, -4, 0, 40)
-flashBtn.Position = UDim2.new(0, 0, 0, 550)
-flashBtn.BackgroundColor3 = THEME.danger
-flashBtn.TextColor3 = THEME.text
-flashBtn.Font = Enum.Font.GothamBold
-flashBtn.TextSize = 12
-flashBtn.Text = "Вспышка экрана (Локально)"
-flashBtn.ZIndex = 32
-flashBtn.Parent = adminPage
-roundCorner(flashBtn, 10)
+flashBtn.Size = UDim2.new(1, -4, 0, 40); flashBtn.Position = UDim2.new(0, 0, 0, 550); flashBtn.BackgroundColor3 = THEME.danger
+flashBtn.TextColor3 = THEME.text; flashBtn.Font = Enum.Font.GothamBold; flashBtn.TextSize = 12; flashBtn.Text = "Вспышка экрана (Локально)"; flashBtn.ZIndex = 32; flashBtn.Parent = adminPage; roundCorner(flashBtn, 10)
 flashBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked or not state.elevated then return end
-	state.flashUntil = os.clock() + 0.45
-	statusLbl.Text = "Тест: локальная вспышка"
-	pushConsole("TEST", "Вспышка экрана 0.45с")
+	state.flashUntil = os.clock() + 0.45; statusLbl.Text = "Тест: локальная вспышка"; pushConsole("TEST", "Вспышка экрана 0.45с")
 end)
 
 local adminNote = Instance.new("TextLabel")
-adminNote.Size = UDim2.new(1, -4, 0, 128)
-adminNote.Position = UDim2.new(0, 0, 0, 600)
-adminNote.BackgroundColor3 = THEME.card
-adminNote.TextColor3 = THEME.text
-adminNote.Font = Enum.Font.Gotham
-adminNote.TextSize = 11
-adminNote.TextWrapped = true
-adminNote.Text = "  • Временный ключ открывает «Админ» и «Консоль».\n  • Вкладка «Ключ» и выдача ключей доступны только по коду 18958503.\n  • Анти-убийца, Coin ESP, Анти-флинг, Радар и X-Ray работают локально."
-adminNote.TextXAlignment = Enum.TextXAlignment.Left
-adminNote.ZIndex = 32
-adminNote.Parent = adminPage
-roundCorner(adminNote, 11)
-addStroke(adminNote, THEME.border, 1, 0.65)
+adminNote.Size = UDim2.new(1, -4, 0, 128); adminNote.Position = UDim2.new(0, 0, 0, 600); adminNote.BackgroundColor3 = THEME.card
+adminNote.TextColor3 = THEME.text; adminNote.Font = Enum.Font.Gotham; adminNote.TextSize = 11; adminNote.TextWrapped = true
+adminNote.Text = "  • Временный ключ открывает «Админ» и «Консоль».\n  • Вкладка «Ключ» доступна только по коду 18958503.\n  • Миникарта: зелёный = ты, красный = убийца, синий = шериф, жёлтый = дроп/монеты."
+adminNote.TextXAlignment = Enum.TextXAlignment.Left; adminNote.ZIndex = 32; adminNote.Parent = adminPage; roundCorner(adminNote, 11); addStroke(adminNote, THEME.border, 1, 0.65)
 
 -- Разворот окна
 expandBtn.MouseButton1Click:Connect(function()
 	state.maximized = not state.maximized
-	if state.maximized then
-		mainFrame.Position = FULL_POS
-		mainFrame.Size = FULL_SIZE
-		expandBtn.Text = "❐"
-	else
-		mainFrame.Position = COMPACT_POS
-		mainFrame.Size = COMPACT_SIZE
-		expandBtn.Text = "⛶"
-	end
+	if state.maximized then mainFrame.Position = FULL_POS; mainFrame.Size = FULL_SIZE; expandBtn.Text = "❐"
+	else mainFrame.Position = COMPACT_POS; mainFrame.Size = COMPACT_SIZE; expandBtn.Text = "⛶" end
 end)
 
 -- Вкладки и разграничение ролей
 local function layoutTabs()
 	if state.isMasterAdmin then
-		mainTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
-		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
-
-		adminTabBtn.Visible = true
-		adminTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
-		adminTabBtn.Position = UDim2.new(0.25, 1, 0, 3)
-
-		keyTabBtn.Visible = true
-		keyTabBtn.Size = UDim2.new(0.25, -4, 1, -6)
-		keyTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
-
-		consoleTabBtn.Visible = true
-		consoleTabBtn.Size = UDim2.new(0.25, -3, 1, -6)
-		consoleTabBtn.Position = UDim2.new(0.75, 0, 0, 3)
+		mainTabBtn.Size = UDim2.new(0.25, -4, 1, -6); mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.25, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.25, 1, 0, 3)
+		keyTabBtn.Visible = true; keyTabBtn.Size = UDim2.new(0.25, -4, 1, -6); keyTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+		consoleTabBtn.Visible = true; consoleTabBtn.Size = UDim2.new(0.25, -3, 1, -6); consoleTabBtn.Position = UDim2.new(0.75, 0, 0, 3)
 	elseif state.elevated then
-		mainTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
-		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
-
-		adminTabBtn.Visible = true
-		adminTabBtn.Size = UDim2.new(0.333, -4, 1, -6)
-		adminTabBtn.Position = UDim2.new(0.333, 1, 0, 3)
-
+		mainTabBtn.Size = UDim2.new(0.333, -4, 1, -6); mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.333, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.333, 1, 0, 3)
 		keyTabBtn.Visible = false
-
-		consoleTabBtn.Visible = true
-		consoleTabBtn.Size = UDim2.new(0.333, -2, 1, -6)
-		consoleTabBtn.Position = UDim2.new(0.666, 0, 0, 3)
+		consoleTabBtn.Visible = true; consoleTabBtn.Size = UDim2.new(0.333, -2, 1, -6); consoleTabBtn.Position = UDim2.new(0.666, 0, 0, 3)
 	else
-		mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
-		mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
-
-		adminTabBtn.Visible = true
-		adminTabBtn.Size = UDim2.new(0.5, -4, 1, -6)
-		adminTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
-
-		keyTabBtn.Visible = false
-		consoleTabBtn.Visible = false
+		mainTabBtn.Size = UDim2.new(0.5, -4, 1, -6); mainTabBtn.Position = UDim2.new(0, 3, 0, 3)
+		adminTabBtn.Visible = true; adminTabBtn.Size = UDim2.new(0.5, -4, 1, -6); adminTabBtn.Position = UDim2.new(0.5, 1, 0, 3)
+		keyTabBtn.Visible = false; consoleTabBtn.Visible = false
 	end
 end
 
@@ -2524,61 +2247,39 @@ local function switchTab(tab: "main" | "admin" | "key" | "console")
 		tab = state.elevated and "console" or "main"
 	end
 	if (tab == "admin" or tab == "console") and not state.elevated then
-		adminKeyFrame.Visible = true
-		adminKeyStatus.Text = "Введите код доступа"
-		adminKeyStroke.Color = THEME.gold
+		adminKeyFrame.Visible = true; adminKeyStatus.Text = "Введите код доступа"; adminKeyStroke.Color = THEME.gold
 		statusLbl.Text = "Админ-панель закрыта: введите код"
 		return
 	end
-
 	state.activeTab = tab
-	mainPage.Visible = (tab == "main")
-	adminPage.Visible = (tab == "admin")
-	keyPage.Visible = (tab == "key") and state.isMasterAdmin
-	consolePage.Visible = (tab == "console")
-
+	mainPage.Visible = (tab == "main"); adminPage.Visible = (tab == "admin")
+	keyPage.Visible = (tab == "key") and state.isMasterAdmin; consolePage.Visible = (tab == "console")
 	mainTabBtn.BackgroundColor3 = (tab == "main") and THEME.blue or THEME.cardAlt
 	adminTabBtn.BackgroundColor3 = (tab == "admin") and THEME.gold or THEME.cardAlt
 	keyTabBtn.BackgroundColor3 = (tab == "key") and THEME.gold or THEME.cardAlt
 	consoleTabBtn.BackgroundColor3 = (tab == "console") and THEME.emerald or THEME.cardAlt
-
-	if tab == "console" then
-		flushConsoleUi(true)
-	elseif tab == "key" then
-		refreshKeyListUi()
-	end
+	if tab == "console" then flushConsoleUi(true) elseif tab == "key" then refreshKeyListUi() end
 end
 
 local function submitAdminKey(raw: string)
 	local code = string.gsub(raw, "%s+", "")
-
 	if code == MASTER_ADMIN_CODE then
-		state.isMasterAdmin = true
-		state.elevated = true
-		adminKeyFrame.Visible = false
+		state.isMasterAdmin = true; state.elevated = true; adminKeyFrame.Visible = false
 		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • MASTER (PC)" or "MM2 Dark HUD • MASTER"
-		adminTabBtn.Text = "Админ ★"
-		layoutTabs()
-		pushConsole("ADMIN", "Вход главного администратора (18958503)")
-		switchTab("key")
+		adminTabBtn.Text = "Админ ★"; layoutTabs()
+		pushConsole("ADMIN", "Вход главного администратора (18958503)"); switchTab("key")
 		statusLbl.Text = "Статус: главный админ (выдача ключей доступна)"
 		return
 	end
-
 	local okTemp, label = isValidTempKey(code)
 	if okTemp then
-		state.isMasterAdmin = false
-		state.elevated = true
-		adminKeyFrame.Visible = false
+		state.isMasterAdmin = false; state.elevated = true; adminKeyFrame.Visible = false
 		titleLbl.Text = IS_DESKTOP and "MM2 Dark HUD • TEMP (PC)" or "MM2 Dark HUD • TEMP"
-		adminTabBtn.Text = "Админ ★"
-		layoutTabs()
-		pushConsole("KEY", "Вход по временному ключу: " .. tostring(label))
-		switchTab("console")
+		adminTabBtn.Text = "Админ ★"; layoutTabs()
+		pushConsole("KEY", "Вход по временному ключу: " .. tostring(label)); switchTab("console")
 		statusLbl.Text = "Статус: временный доступ (" .. tostring(label) .. ")"
 	else
-		adminKeyStatus.Text = "Неверный или истёкший код"
-		adminKeyStroke.Color = THEME.danger
+		adminKeyStatus.Text = "Неверный или истёкший код"; adminKeyStroke.Color = THEME.danger
 	end
 end
 
@@ -2586,62 +2287,23 @@ mainTabBtn.MouseButton1Click:Connect(function() switchTab("main") end)
 adminTabBtn.MouseButton1Click:Connect(function() switchTab("admin") end)
 keyTabBtn.MouseButton1Click:Connect(function() switchTab("key") end)
 consoleTabBtn.MouseButton1Click:Connect(function() switchTab("console") end)
-
-genKeyBtn.MouseButton1Click:Connect(function()
-	if not state.isMasterAdmin then return end
-	keyCodeInput.Text = generateTempCode()
-end)
-
-issueKeyBtn.MouseButton1Click:Connect(function()
-	if not state.isMasterAdmin then return end
-	issueTempKey(keyCodeInput.Text, keyDaysInput.Text)
-end)
-
-revokeKeysBtn.MouseButton1Click:Connect(function()
-	if not state.isMasterAdmin then return end
-	revokeAllTempKeys()
-end)
-
-clearConsoleBtn.MouseButton1Click:Connect(function()
-	table.clear(state.consoleLogs)
-	flushConsoleUi(true)
-end)
-
+genKeyBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then keyCodeInput.Text = generateTempCode() end end)
+issueKeyBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then issueTempKey(keyCodeInput.Text, keyDaysInput.Text) end end)
+revokeKeysBtn.MouseButton1Click:Connect(function() if state.isMasterAdmin then revokeAllTempKeys() end end)
+clearConsoleBtn.MouseButton1Click:Connect(function() table.clear(state.consoleLogs); flushConsoleUi(true) end)
 copyConsoleBtn.MouseButton1Click:Connect(function()
 	local dump = consoleSummaryLbl.Text .. "\n" .. table.concat(state.consoleLogs, "\n")
-	if copyToClipboard(dump) then
-		statusLbl.Text = "Лог консоли скопирован"
-	else
-		statusLbl.Text = "Буфер недоступен"
-	end
+	statusLbl.Text = copyToClipboard(dump) and "Лог консоли скопирован" or "Буфер недоступен"
 end)
-
 adminKeyClose.MouseButton1Click:Connect(function() adminKeyFrame.Visible = false end)
 adminKeyBtn.MouseButton1Click:Connect(function() submitAdminKey(adminKeyInput.Text) end)
-adminKeyInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then submitAdminKey(adminKeyInput.Text) end
-end)
+adminKeyInput.FocusLost:Connect(function(enterPressed) if enterPressed then submitAdminKey(adminKeyInput.Text) end end)
+closeBtn.MouseButton1Click:Connect(function() mainFrame.Visible = false; cheatFrame.Visible = false; tpFrame.Visible = false; adminKeyFrame.Visible = false; openBtn.Visible = true end)
+openBtn.MouseButton1Click:Connect(function() mainFrame.Visible = true; cheatFrame.Visible = CFG.CheaterScanEnabled; openBtn.Visible = false end)
 
-closeBtn.MouseButton1Click:Connect(function()
-	mainFrame.Visible = false
-	cheatFrame.Visible = false
-	tpFrame.Visible = false
-	adminKeyFrame.Visible = false
-	openBtn.Visible = true
-end)
-
-openBtn.MouseButton1Click:Connect(function()
-	mainFrame.Visible = true
-	cheatFrame.Visible = CFG.CheaterScanEnabled
-	openBtn.Visible = false
-end)
-
--- Отслеживание смертей игроков для консоли
+-- Смерти для консоли
 local function hookPlayerDeath(plr: Player)
-	if state.charConns[plr] then
-		state.charConns[plr]:Disconnect()
-		state.charConns[plr] = nil
-	end
+	if state.charConns[plr] then state.charConns[plr]:Disconnect(); state.charConns[plr] = nil end
 	local function bindChar(char: Model)
 		local hum = char:WaitForChild("Humanoid", 10) :: Humanoid?
 		if not hum then return end
@@ -2651,201 +2313,110 @@ local function hookPlayerDeath(plr: Player)
 			state.deathLogged[plr] = now
 			local role = ROLE_LABELS_RU[detectPlayerRole(plr)] or "Игрок"
 			local killerTag = hum:FindFirstChild("creator")
-			local killerName = nil
-			if killerTag and killerTag:IsA("ObjectValue") and killerTag.Value and killerTag.Value:IsA("Player") then
-				killerName = killerTag.Value.Name
-			end
-			if killerName then
-				pushConsole("KILL", string.format("%s устранил %s [%s]", killerName, plr.Name, role))
-			else
-				pushConsole("DEAD", string.format("%s погиб [%s]", plr.Name, role))
-			end
+			local killerName = (killerTag and killerTag:IsA("ObjectValue") and killerTag.Value and killerTag.Value:IsA("Player")) and killerTag.Value.Name or nil
+			pushConsole(killerName and "KILL" or "DEAD", killerName and string.format("%s устранил %s [%s]", killerName, plr.Name, role) or string.format("%s погиб [%s]", plr.Name, role))
 		end)
 	end
 	if plr.Character then bindChar(plr.Character) end
 	plr.CharacterAdded:Connect(bindChar)
 end
 
-for _, plr in ipairs(Players:GetPlayers()) do
-	if plr ~= localPlayer then hookPlayerDeath(plr) end
-end
-Players.PlayerAdded:Connect(function(plr)
-	pushConsole("JOIN", plr.Name .. " зашёл на сервер")
-	if plr ~= localPlayer then hookPlayerDeath(plr) end
-end)
+for _, plr in ipairs(Players:GetPlayers()) do if plr ~= localPlayer then hookPlayerDeath(plr) end end
+Players.PlayerAdded:Connect(function(plr) pushConsole("JOIN", plr.Name .. " зашёл на сервер"); if plr ~= localPlayer then hookPlayerDeath(plr) end end)
 
--- Обзор Free Cam мышью и свайпами
-UserInputService.InputBegan:Connect(function(input)
-	if not state.unlocked or not CFG.FreeCamEnabled then return end
-	if input.UserInputType == Enum.UserInputType.MouseButton2 then
-		state.freeCamRightMouse = true
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton2 then
-		state.freeCamRightMouse = false
-	end
-end)
-
+-- Free Cam & Jump
+UserInputService.InputBegan:Connect(function(input) if state.unlocked and CFG.FreeCamEnabled and input.UserInputType == Enum.UserInputType.MouseButton2 then state.freeCamRightMouse = true end end)
+UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton2 then state.freeCamRightMouse = false end end)
 UserInputService.InputChanged:Connect(function(input, gameProcessed)
 	if not state.unlocked or not CFG.FreeCamEnabled then return end
-	local canRotate = (input.UserInputType == Enum.UserInputType.MouseMovement and state.freeCamRightMouse)
-		or (input.UserInputType == Enum.UserInputType.Touch and not gameProcessed)
+	local canRotate = (input.UserInputType == Enum.UserInputType.MouseMovement and state.freeCamRightMouse) or (input.UserInputType == Enum.UserInputType.Touch and not gameProcessed)
 	if canRotate then
-		local dx = input.Delta.X * CFG.FreeCamSensitivity * 0.01745
-		local dy = input.Delta.Y * CFG.FreeCamSensitivity * 0.01745
-		state.freeCamYaw -= dx
-		state.freeCamPitch = math.clamp(state.freeCamPitch - dy, math.rad(-85), math.rad(85))
+		state.freeCamYaw -= input.Delta.X * CFG.FreeCamSensitivity * 0.01745
+		state.freeCamPitch = math.clamp(state.freeCamPitch - input.Delta.Y * CFG.FreeCamSensitivity * 0.01745, math.rad(-85), math.rad(85))
 	end
 end)
-
--- Бесконечный прыжок
 UserInputService.JumpRequest:Connect(function()
 	if not state.unlocked or not CFG.InfJumpEnabled then return end
-	local now = os.clock()
-	if (now - state.lastJumpClock) < 0.12 then return end
+	local now = os.clock(); if (now - state.lastJumpClock) < 0.12 then return end
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health > 0 then
-		state.lastJumpClock = now
-		hum:ChangeState(Enum.HumanoidStateType.Jumping)
-	end
+	if hum and hum.Health > 0 then state.lastJumpClock = now; hum:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
 
+-- Анти-чит
 local function flagPlayer(plr: Player, reason: string)
 	local isNew = not state.flagged[plr]
-	local rec = state.flagged[plr]
-	if not rec then
-		rec = { reasons = {} }
-		state.flagged[plr] = rec
-	end
+	local rec = state.flagged[plr] or { reasons = {} }
+	state.flagged[plr] = rec
 	rec.reasons[reason] = (rec.reasons[reason] or 0) + 1
 	updateCheatBillboard(plr)
-	if isNew then
-		pushConsole("CHEAT", string.format("Подозрение на %s (%s)", plr.Name, reason))
-	end
+	if isNew then pushConsole("CHEAT", string.format("Подозрение на %s (%s)", plr.Name, reason)) end
 end
 
 local function isPassableMapPart(inst: BasePart): boolean
-	if not inst.CanCollide or not inst.CanTouch then return true end
-	if inst.Transparency >= 0.5 then return true end
+	if not inst.CanCollide or not inst.CanTouch or inst.Transparency >= 0.5 then return true end
 	local low = string.lower(inst.Name)
 	local parentLow = inst.Parent and string.lower(inst.Parent.Name) or ""
-	local skipWords = { "door", "gate", "glass", "laser", "barrier", "effect", "hitbox", "coin", "trigger", "zone", "lobby" }
-	for _, w in ipairs(skipWords) do
-		if string.find(low, w, 1, true) or string.find(parentLow, w, 1, true) then
-			return true
-		end
+	for _, w in ipairs({ "door", "gate", "glass", "laser", "barrier", "effect", "hitbox", "coin", "trigger", "zone", "lobby" }) do
+		if string.find(low, w, 1, true) or string.find(parentLow, w, 1, true) then return true end
 	end
 	return false
 end
 
 local function scanServerCheaters(now: number)
 	if not state.unlocked or not CFG.CheaterScanEnabled then return end
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	local rayParams = RaycastParams.new(); rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local dirty = false
-
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer then
-			local char = plr.Character
-			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local char = plr.Character; local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?; local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if char and root and hum and hum.Health > 0 then
 				rayParams.FilterDescendantsInstances = { char }
-				local pos = root.Position
-				local prev = state.playerSamples[plr]
+				local pos = root.Position; local prev = state.playerSamples[plr]
 				if prev then
 					local dt = now - prev.time
 					if dt >= 0.14 and dt <= 1.2 then
-						local delta = pos - prev.pos
-						local horizSpeed = Vector3.new(delta.X, 0, delta.Z).Magnitude / dt
-						local dist = delta.Magnitude
+						local delta = pos - prev.pos; local horizSpeed = Vector3.new(delta.X, 0, delta.Z).Magnitude / dt; local dist = delta.Magnitude
 						local groundHit = Workspace:Raycast(pos, Vector3.new(0, -6.5, 0), rayParams)
-						local airTime = groundHit and 0 or (prev.airTime + dt)
-						local noclipHits = prev.noclipHits or 0
-
-						local isRoundReset = dist > 110
-						if not isRoundReset then
-							if airTime >= CFG.AirTimeThreshold and math.abs(delta.Y) < 4.5 and horizSpeed > 4 then
-								flagPlayer(plr, "Fly")
-								airTime = 0.8
-								dirty = true
-							end
+						local airTime = groundHit and 0 or (prev.airTime + dt); local noclipHits = prev.noclipHits or 0
+						if dist <= 110 then
+							if airTime >= CFG.AirTimeThreshold and math.abs(delta.Y) < 4.5 and horizSpeed > 4 then flagPlayer(plr, "Fly"); airTime = 0.8; dirty = true end
 							if dist >= 3.2 and dist <= 26 and horizSpeed < 65 then
 								local wallHit = Workspace:Raycast(prev.pos, delta, rayParams)
 								if wallHit and wallHit.Instance and not isPassableMapPart(wallHit.Instance) then
-									noclipHits += 1
-									if noclipHits >= 2 then
-										flagPlayer(plr, "Noclip")
-										noclipHits = 0
-										dirty = true
-									end
-								else
-									noclipHits = math.max(0, noclipHits - 1)
-								end
+									noclipHits += 1; if noclipHits >= 2 then flagPlayer(plr, "Noclip"); noclipHits = 0; dirty = true end
+								else noclipHits = math.max(0, noclipHits - 1) end
 							end
-							if dist >= CFG.TeleportThreshold and dist <= 110 and horizSpeed >= CFG.SpeedThreshold then
-								flagPlayer(plr, "AutoFarm/TP")
-								dirty = true
-							elseif horizSpeed >= CFG.SpeedThreshold then
-								flagPlayer(plr, "Speed/Farm")
-								dirty = true
-							end
-						else
-							airTime = 0
-							noclipHits = 0
-						end
+							if dist >= CFG.TeleportThreshold and horizSpeed >= CFG.SpeedThreshold then flagPlayer(plr, "AutoFarm/TP"); dirty = true
+							elseif horizSpeed >= CFG.SpeedThreshold then flagPlayer(plr, "Speed/Farm"); dirty = true end
+						else airTime = 0; noclipHits = 0 end
 						state.playerSamples[plr] = { pos = pos, time = now, airTime = airTime, noclipHits = noclipHits }
-					elseif dt > 1.2 then
-						state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 }
-					end
-				else
-					state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 }
-				end
-			else
-				state.playerSamples[plr] = nil
-			end
+					elseif dt > 1.2 then state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 } end
+				else state.playerSamples[plr] = { pos = pos, time = now, airTime = 0, noclipHits = 0 } end
+			else state.playerSamples[plr] = nil end
 		end
 	end
 	if dirty then renderCheatList() end
 end
 
-clearLogBtn.MouseButton1Click:Connect(function()
-	table.clear(state.flagged)
-	table.clear(state.playerSamples)
-	state.selectedSuspect = nil
-	clearCheatBillboards()
-	renderCheatList()
-end)
+clearLogBtn.MouseButton1Click:Connect(function() table.clear(state.flagged); table.clear(state.playerSamples); state.selectedSuspect = nil; clearCheatBillboards(); renderCheatList() end)
 
+-- Оружие, цели, авто-фарм
 local function isValidDroppedGun(obj: BasePart?): boolean
 	if not obj or not obj.Parent or not obj:IsDescendantOf(Workspace) then return false end
 	if obj:IsDescendantOf(localPlayer.Character or Workspace) then return false end
-	if Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model")) then return false end
-	return true
+	return Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model")) == nil
 end
 
 local function findDroppedGunPart(now: number?, forceScan: boolean?): BasePart?
 	local t = now or os.clock()
-	if not forceScan and isValidDroppedGun(state.cachedGun) then
-		return state.cachedGun
-	end
-	if not forceScan and (t - state.lastGunScanClock) < CFG.GunScanInterval then
-		return nil
-	end
-	state.lastGunScanClock = t
-	state.cachedGun = nil
-
+	if not forceScan and isValidDroppedGun(state.cachedGun) then return state.cachedGun end
+	if not forceScan and (t - state.lastGunScanClock) < CFG.GunScanInterval then return state.cachedGun end
+	state.lastGunScanClock = t; state.cachedGun = nil
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("BasePart") then
-			local low = string.lower(obj.Name)
-			local parentLow = obj.Parent and string.lower(obj.Parent.Name) or ""
-			if (low == "gun" or low == "revolver" or parentLow == "gun" or parentLow == "revolver")
-				and isValidDroppedGun(obj)
-			then
-				state.cachedGun = obj
-				return obj
+			local low = string.lower(obj.Name); local parentLow = obj.Parent and string.lower(obj.Parent.Name) or ""
+			if (low == "gun" or low == "revolver" or parentLow == "gun" or parentLow == "revolver") and isValidDroppedGun(obj) then
+				state.cachedGun = obj; return obj
 			end
 		end
 	end
@@ -2855,12 +2426,8 @@ end
 local function findPlayerByRole(targetRole: string): (Player?, BasePart?)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer and detectPlayerRole(plr) == targetRole then
-			local char = plr.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hum and hum.Health > 0 and root then
-				return plr, root
-			end
+			local char = plr.Character; local hum = char and char:FindFirstChildOfClass("Humanoid"); local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and root then return plr, root end
 		end
 	end
 	return nil, nil
@@ -2870,14 +2437,10 @@ local function findNearestEnemy(origin: Vector3): (Player?, BasePart?)
 	local bestPlr, bestRoot, bestDist = nil, nil, math.huge
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer then
-			local char = plr.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local char = plr.Character; local hum = char and char:FindFirstChildOfClass("Humanoid"); local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if hum and hum.Health > 0 and root then
 				local d = (root.Position - origin).Magnitude
-				if d < bestDist then
-					bestDist, bestPlr, bestRoot = d, plr, root
-				end
+				if d < bestDist then bestDist, bestPlr, bestRoot = d, plr, root end
 			end
 		end
 	end
@@ -2885,20 +2448,13 @@ local function findNearestEnemy(origin: Vector3): (Player?, BasePart?)
 end
 
 local function equipWeaponForRole(role: string)
-	local char = localPlayer.Character
-	local bp = localPlayer:FindFirstChildOfClass("Backpack")
+	local char = localPlayer.Character; local bp = localPlayer:FindFirstChildOfClass("Backpack")
 	if not char or not bp then return end
-
 	local wanted = (role == "Sheriff") and { "gun", "revolver" } or { "knife" }
 	for _, item in ipairs(bp:GetChildren()) do
 		if item:IsA("Tool") then
 			local low = string.lower(item.Name)
-			for _, w in ipairs(wanted) do
-				if string.find(low, w, 1, true) then
-					item.Parent = char
-					return
-				end
-			end
+			for _, w in ipairs(wanted) do if string.find(low, w, 1, true) then item.Parent = char; return end end
 		end
 	end
 end
@@ -2908,8 +2464,7 @@ local function triggerActionClick()
 	local cam = Workspace.CurrentCamera
 	local center = cam and Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5) or Vector2.new(500, 500)
 	pcall(function()
-		if type(mouse1click) == "function" then
-			mouse1click()
+		if type(mouse1click) == "function" then mouse1click()
 		else
 			VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
 			task.wait(0.04)
@@ -2920,43 +2475,20 @@ end
 
 local function tpAndKillTarget()
 	if not state.unlocked then return end
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		statusLbl.Text = "ТП и убить: персонаж не найден"
-		return
-	end
-
-	if CFG.FreeCamEnabled then
-		setFreeCam(false)
-		for _, fn in ipairs(togglePainters) do fn() end
-	end
-
+	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then statusLbl.Text = "ТП и убить: персонаж не найден"; return end
+	if CFG.FreeCamEnabled then setFreeCam(false); for _, fn in ipairs(togglePainters) do fn() end end
 	local myRole = detectPlayerRole(localPlayer)
 	local enemyRole = (myRole == "Murderer") and "Sheriff" or ((myRole == "Sheriff") and "Murderer" or nil)
-	local targetPlr, targetRoot = nil, nil
-	if enemyRole then targetPlr, targetRoot = findPlayerByRole(enemyRole) end
+	local targetPlr, targetRoot = enemyRole and findPlayerByRole(enemyRole) or nil, nil
 	if not targetPlr or not targetRoot then targetPlr, targetRoot = findNearestEnemy(root.Position) end
-	if not targetPlr or not targetRoot then
-		statusLbl.Text = "ТП и убить: нет доступной цели"
-		return
-	end
-
+	if not targetPlr or not targetRoot then statusLbl.Text = "ТП и убить: нет доступной цели"; return end
 	equipWeaponForRole(myRole)
-	local offset = (myRole == "Sheriff") and CFrame.new(0, 2.5, 10) or CFrame.new(0, 0, 2.8)
-	local tpPos = (targetRoot.CFrame * offset).Position
+	local tpPos = (targetRoot.CFrame * ((myRole == "Sheriff") and CFrame.new(0, 2.5, 10) or CFrame.new(0, 0, 2.8))).Position
 	root.CFrame = CFrame.lookAt(tpPos, targetRoot.Position)
-
-	local cam = Workspace.CurrentCamera
-	if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetRoot.Position) end
-
+	local cam = Workspace.CurrentCamera; if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetRoot.Position) end
 	triggerActionClick()
-	task.delay(0.12, function()
-		if localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") and targetRoot.Parent then
-			triggerActionClick()
-		end
-	end)
-
+	task.delay(0.12, function() if localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") and targetRoot.Parent then triggerActionClick() end end)
 	local label = enemyRole and (ROLE_LABELS_RU[enemyRole] or enemyRole) or "Игрок"
 	statusLbl.Text = string.format("ТП и атака (%s): %s", label, targetPlr.Name)
 	pushConsole("ATK", string.format("ТП+атака по %s [%s]", targetPlr.Name, label))
@@ -2966,39 +2498,24 @@ gunTpBtn.MouseButton1Click:Connect(function()
 	if not state.unlocked then return end
 	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local gunPart = findDroppedGunPart(os.clock(), true)
-	if not (root and gunPart) then
-		statusLbl.Text = "Статус: оружие на карте не найдено"
-		return
-	end
+	if not (root and gunPart) then statusLbl.Text = "Статус: оружие на карте не найдено"; return end
 	local _, killerRoot = findPlayerByRole("Murderer")
-	if killerRoot and (killerRoot.Position - gunPart.Position).Magnitude < CFG.SafeGunDistance then
-		statusLbl.Text = "Опасно: убийца рядом с оружием"
-		return
-	end
+	if killerRoot and (killerRoot.Position - gunPart.Position).Magnitude < CFG.SafeGunDistance then statusLbl.Text = "Опасно: убийца рядом с оружием"; return end
 	root.CFrame = gunPart.CFrame + Vector3.new(0, 2.5, 0)
-	statusLbl.Text = "Статус: безопасный ТП к оружию"
-	pushConsole("GUN", "Безопасный ТП к упавшему оружию")
+	statusLbl.Text = "Статус: безопасный ТП к оружию"; pushConsole("GUN", "Безопасный ТП к упавшему оружию")
 end)
-
-fireBtn.MouseButton1Click:Connect(function()
-	if not state.unlocked then return end
-	triggerActionClick()
-end)
-
-tpKillBtn.MouseButton1Click:Connect(function() tpAndKillTarget() end)
+fireBtn.MouseButton1Click:Connect(function() if state.unlocked then triggerActionClick() end end)
+tpKillBtn.MouseButton1Click:Connect(tpAndKillTarget)
 
 local function findBestFovPriorityTarget(): (Player?, BasePart?, string?)
-	local cam = Workspace.CurrentCamera
-	if not cam then return nil, nil, nil end
+	local cam = Workspace.CurrentCamera; if not cam then return nil, nil, nil end
 	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
 	local bestPlr, bestPart, bestRole, bestScore = nil, nil, nil, math.huge
-
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= localPlayer and not state.ignoredPlayers[plr] then
 			local role = detectPlayerRole(plr)
 			if role == "Murderer" or role == "Sheriff" then
-				local char = plr.Character
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local char = plr.Character; local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local part = (char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))) :: BasePart?
 				if hum and hum.Health > 0 and part then
 					local sp, onScreen = cam:WorldToViewportPoint(part.Position)
@@ -3006,9 +2523,7 @@ local function findBestFovPriorityTarget(): (Player?, BasePart?, string?)
 						local dist2D = (Vector2.new(sp.X, sp.Y) - center).Magnitude
 						if dist2D <= CFG.FovRadius then
 							local score = dist2D + ((role == "Murderer") and 0 or 18)
-							if score < bestScore then
-								bestScore, bestPlr, bestPart, bestRole = score, plr, part, role
-							end
+							if score < bestScore then bestScore, bestPlr, bestPart, bestRole = score, plr, part, role end
 						end
 					end
 				end
@@ -3035,72 +2550,114 @@ local function findNearestCoin(origin: Vector3, now: number): BasePart?
 end
 
 local function getManualFlyDirection(hum: Humanoid): Vector3
-	local cam = Workspace.CurrentCamera
-	if not cam then return Vector3.zero end
-	local moveDir = hum.MoveDirection
-	if moveDir.Magnitude < 0.08 then return Vector3.zero end
+	local cam = Workspace.CurrentCamera; if not cam then return Vector3.zero end
+	local moveDir = hum.MoveDirection; if moveDir.Magnitude < 0.08 then return Vector3.zero end
 	local forwardFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 	local rightFlat = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
 	forwardFlat = forwardFlat.Magnitude < 1e-4 and Vector3.zAxis or forwardFlat.Unit
 	rightFlat = rightFlat.Magnitude < 1e-4 and Vector3.xAxis or rightFlat.Unit
-	local fwdAmt = moveDir:Dot(forwardFlat)
-	local rightAmt = moveDir:Dot(rightFlat)
+	local fwdAmt = moveDir:Dot(forwardFlat); local rightAmt = moveDir:Dot(rightFlat)
 	local pitchY = math.clamp(cam.CFrame.LookVector.Y, -0.65, 0.65) * fwdAmt
 	local dir = (forwardFlat * fwdAmt) + (rightFlat * rightAmt) + Vector3.new(0, pitchY, 0)
 	return dir.Magnitude < 1e-4 and Vector3.zero or dir.Unit
 end
 
-local function compassArrow(origin: Vector3, lookFlat: Vector3, targetPos: Vector3): string
-	local toT = Vector3.new(targetPos.X - origin.X, 0, targetPos.Z - origin.Z)
-	if toT.Magnitude < 1 then return "•" end
-	local dir = toT.Unit
-	local rightFlat = Vector3.new(-lookFlat.Z, 0, lookFlat.X)
-	local fwd = lookFlat:Dot(dir)
-	local rgt = rightFlat:Dot(dir)
-	local angle = math.deg(math.atan2(rgt, fwd))
-	if angle < 0 then angle += 360 end
-	if angle >= 337.5 or angle < 22.5 then return "↑"
-	elseif angle < 67.5 then return "↗"
-	elseif angle < 112.5 then return "→"
-	elseif angle < 157.5 then return "↘"
-	elseif angle < 202.5 then return "↓"
-	elseif angle < 247.5 then return "↙"
-	elseif angle < 292.5 then return "←"
-	else return "↖" end
+local function updateMiniRadar(cam: Camera, myRoot: BasePart, now: number)
+	if not CFG.RadarEnabled or not state.unlocked then
+		radarCard.Visible = false
+		return
+	end
+	radarCard.Visible = true
+	if (now - state.lastRadarClock) < CFG.RadarRefreshInterval then return end
+	state.lastRadarClock = now
+
+	local lookFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+	if lookFlat.Magnitude < 1e-3 then lookFlat = Vector3.zAxis else lookFlat = lookFlat.Unit end
+	local yaw = math.atan2(-lookFlat.X, -lookFlat.Z)
+	radarDir.Rotation = -math.deg(yaw)
+
+	local half = (RADAR_SIZE - 16) * 0.5
+	local invRange = 1 / CFG.RadarRange
+	local idx = 0
+
+	local function placeBlip(worldPos: Vector3, col: Color3, sizePx: number, zIdx: number)
+		local rel = worldPos - myRoot.Position
+		local flat = Vector3.new(rel.X, 0, rel.Z)
+		local dist = flat.Magnitude
+		if dist < 1.5 then return end
+		local dir = flat.Unit
+		local rightFlat = Vector3.new(-lookFlat.Z, 0, lookFlat.X)
+		local rx = dir:Dot(rightFlat)
+		local rz = -dir:Dot(lookFlat)
+		local r = math.min(dist * invRange, 1) * half
+		idx += 1
+		local b = getRadarBlip(idx)
+		b.BackgroundColor3 = col
+		b.Size = UDim2.fromOffset(sizePx, sizePx)
+		b.ZIndex = zIdx
+		b.Position = UDim2.fromOffset(half + rx * r, half + rz * r)
+	end
+
+	if CFG.CoinEspEnabled then
+		for i = 1, math.min(#state.cachedCoins, 14) do
+			local c = state.cachedCoins[i]
+			if c and c.Parent then placeBlip(c.Position, THEME.gold, 4, 37) end
+		end
+	end
+
+	local gun = state.cachedGun
+	if gun and gun.Parent then placeBlip(gun.Position, THEME.gold, 7, 39) end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= localPlayer then
+			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+			if root and hum and hum.Health > 0 then
+				local role = detectPlayerRole(plr)
+				local col = ROLE_COLORS[role] or THEME.muted
+				local sz = (role == "Murderer" or role == "Sheriff") and 8 or 5
+				local z = (role == "Murderer") and 41 or ((role == "Sheriff") and 40 or 38)
+				placeBlip(root.Position, col, sz, z)
+			end
+		end
+	end
+
+	hideRadarBlips(idx + 1)
 end
 
 RunService.Stepped:Connect(function()
 	if not state.unlocked then return end
+	local now = os.clock()
 	local char = localPlayer.Character
 	if char then
 		applyNoclip(char, CFG.NoclipEnabled)
 		if CFG.InvisibleEnabled then applyInvisibility(char, true) end
 	end
-	if CFG.AntiFlingEnabled then applyAntiFling(true) end
+	if CFG.AntiFlingEnabled and (now - state.lastAntiFlingClock) >= CFG.AntiFlingInterval then
+		state.lastAntiFlingClock = now
+		applyAntiFling()
+	end
 end)
 
 RunService.RenderStepped:Connect(function(dt: number)
 	if not state.unlocked then return end
 	local now = os.clock()
 
-	if now < state.flashUntil then
-		flashOverlay.BackgroundTransparency = 0.55
-	else
-		flashOverlay.BackgroundTransparency = 1
-	end
+	flashOverlay.BackgroundTransparency = (now < state.flashUntil) and 0.55 or 1
 
-	-- Анти-убийца (опасная зона)
 	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local killerPlr, killerRoot = findPlayerByRole("Murderer")
-	if CFG.AntiKillerEnabled and myRoot and killerRoot then
-		local dKill = (killerRoot.Position - myRoot.Position).Magnitude
-		if dKill <= CFG.AntiKillerRadius then
-			local pulse = 0.25 + 0.45 * (0.5 + 0.5 * math.sin(now * 16))
-			dangerBorder.Transparency = pulse
-			if (now - state.lastKillerAlertAt) >= 2.2 then
-				state.lastKillerAlertAt = now
-				statusLbl.Text = string.format("ОПАСНО: Убийца %s рядом (%.0f м)", killerPlr and killerPlr.Name or "?", dKill)
-				pushConsole("WARN", string.format("Убийца рядом: %.0f studs", dKill))
+	if CFG.AntiKillerEnabled and myRoot then
+		local _, killerRoot = findPlayerByRole("Murderer")
+		if killerRoot then
+			local dKill = (killerRoot.Position - myRoot.Position).Magnitude
+			if dKill <= CFG.AntiKillerRadius then
+				dangerBorder.Transparency = 0.25 + 0.45 * (0.5 + 0.5 * math.sin(now * 16))
+				if (now - state.lastKillerAlertAt) >= 2.5 then
+					state.lastKillerAlertAt = now
+					statusLbl.Text = string.format("ОПАСНО: Убийца рядом (%.0f м)", dKill)
+				end
+			else
+				dangerBorder.Transparency = 1
 			end
 		else
 			dangerBorder.Transparency = 1
@@ -3109,19 +2666,15 @@ RunService.RenderStepped:Connect(function(dt: number)
 		dangerBorder.Transparency = 1
 	end
 
-	if state.elevated and state.activeTab == "console" then
-		flushConsoleUi(false)
-	end
+	if state.elevated and state.activeTab == "console" then flushConsoleUi(false) end
 
 	local frameLag = IS_DESKTOP and (dt > 0.06)
 	if (CFG.EspEnabled or CFG.StrobeEspEnabled) and not CFG.PanicHideEnabled and not frameLag and (now - state.lastEspClock) >= CFG.EspRefreshInterval then
-		state.lastEspClock = now
-		refreshEsp()
+		state.lastEspClock = now; refreshEsp()
 	end
 
 	if CFG.CoinEspEnabled and not CFG.PanicHideEnabled and not frameLag and (now - state.lastCoinEspClock) >= CFG.CoinEspRefreshInterval then
-		state.lastCoinEspClock = now
-		refreshCoinEsp(now)
+		state.lastCoinEspClock = now; refreshCoinEsp(now)
 	elseif not CFG.CoinEspEnabled and next(state.coinBoxes) ~= nil then
 		clearCoinEsp()
 	end
@@ -3136,34 +2689,12 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local cam = Workspace.CurrentCamera
 	if not cam then return end
 
-	-- Мини-радар
-	radarCard.Visible = CFG.RadarEnabled and state.unlocked
-	if CFG.RadarEnabled and myRoot then
-		local lookFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-		lookFlat = lookFlat.Magnitude > 1e-3 and lookFlat.Unit or Vector3.zAxis
-		local _, sheriffRoot = findPlayerByRole("Sheriff")
-		local gunPart = findDroppedGunPart(now, false)
-		local lines = {}
-		if killerRoot then
-			table.insert(lines, string.format("Уб %s %.0f", compassArrow(myRoot.Position, lookFlat, killerRoot.Position), (killerRoot.Position - myRoot.Position).Magnitude))
-		end
-		if sheriffRoot then
-			table.insert(lines, string.format("Ше %s %.0f", compassArrow(myRoot.Position, lookFlat, sheriffRoot.Position), (sheriffRoot.Position - myRoot.Position).Magnitude))
-		end
-		if gunPart then
-			table.insert(lines, string.format("Gun %s %.0f", compassArrow(myRoot.Position, lookFlat, gunPart.Position), (gunPart.Position - myRoot.Position).Magnitude))
-		end
-		if CFG.CoinEspEnabled then
-			table.insert(lines, string.format("Монет: %d", state.lastCoinCount))
-		end
-		radarBody.Text = (#lines > 0) and table.concat(lines, " | ") or "Целей нет"
-	end
+	if myRoot then updateMiniRadar(cam, myRoot, now) else radarCard.Visible = false end
 
 	if CFG.FreeCamEnabled then
 		cam.CameraType = Enum.CameraType.Scriptable
 		local rot = CFrame.fromOrientation(state.freeCamPitch, state.freeCamYaw, 0)
 		local moveVec = Vector3.zero
-
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveVec += Vector3.new(0, 0, -1) end
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveVec += Vector3.new(0, 0, 1) end
 		if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveVec += Vector3.new(-1, 0, 0) end
@@ -3171,51 +2702,32 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if UserInputService:IsKeyDown(Enum.KeyCode.E) then moveVec += Vector3.new(0, 1, 0) end
 		if UserInputService:IsKeyDown(Enum.KeyCode.Q) then moveVec += Vector3.new(0, -1, 0) end
 		if state.freeCamMobileMove ~= 0 then moveVec += Vector3.new(0, 0, -state.freeCamMobileMove) end
-
-		local speed = CFG.FreeCamSpeed
-		if state.freeCamMobileBoost or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
-			speed *= CFG.FreeCamBoostMultiplier
-		end
-
+		local speed = CFG.FreeCamSpeed * ((state.freeCamMobileBoost or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)) and CFG.FreeCamBoostMultiplier or 1)
 		if moveVec.Magnitude > 0 then state.freeCamPos += (rot * moveVec.Unit) * (speed * dt) end
 		if state.freeCamMobileVert ~= 0 then state.freeCamPos += Vector3.new(0, state.freeCamMobileVert * speed * dt, 0) end
-
 		local cf = CFrame.new(state.freeCamPos) * rot
-		if now < state.shakeUntil then
-			cf = cf * CFrame.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
-		end
+		if now < state.shakeUntil then cf = cf * CFrame.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0) end
 		cam.CFrame = cf
 		return
 	end
 
 	if state.spectateMode == "players" then
-		local t = state.spectateTarget
-		local humT = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
-		if not t or not t.Parent or not humT or humT.Health <= 0 then
-			stepSpectate(1)
-		else
-			applyCameraToPlayer(t)
-			syncSpectateUi()
-		end
+		local t = state.spectateTarget; local humT = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+		if not t or not t.Parent or not humT or humT.Health <= 0 then stepSpectate(1) else applyCameraToPlayer(t); syncSpectateUi() end
 	end
 
-	if now < state.shakeUntil then
-		cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0)
-	end
+	if now < state.shakeUntil then cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0) end
 
 	if not showFov then return end
 	local targetPlr, targetPart, targetRole = findBestFovPriorityTarget()
 	state.lockedTarget = targetPlr
-
 	if targetPlr and targetPart and targetRole then
 		fovStroke.Color = ROLE_COLORS[targetRole] or THEME.gold
 		targetLbl.Text = string.format("Цель FOV: %s (%s)", targetPlr.Name, targetRole == "Murderer" and "Убийца" or "Шериф")
-		local boost = (now <= state.shotBoostUntil) and 1.65 or 1.0
-		local alpha = math.clamp(CFG.AimSmoothness * boost * (dt * 60), 0.08, 0.85)
+		local alpha = math.clamp(CFG.AimSmoothness * ((now <= state.shotBoostUntil) and 1.65 or 1.0) * (dt * 60), 0.08, 0.85)
 		cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, targetPart.Position), alpha)
 	else
-		fovStroke.Color = THEME.gold
-		targetLbl.Text = "Цель FOV: нет"
+		fovStroke.Color = THEME.gold; targetLbl.Text = "Цель FOV: нет"
 	end
 end)
 
@@ -3223,10 +2735,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if not state.unlocked then return end
 	local now = os.clock()
 
-	if (now - state.lastReachClock) >= CFG.ReachRefreshInterval then
-		state.lastReachClock = now
-		updateKnifeReach()
-	end
+	if (now - state.lastReachClock) >= CFG.ReachRefreshInterval then state.lastReachClock = now; updateKnifeReach() end
 
 	if CFG.AntiAfkEnabled and (now - state.lastAntiAfkClock) >= CFG.AntiAfkInterval then
 		state.lastAntiAfkClock = now
@@ -3240,77 +2749,46 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if state.elevated and CFG.AutoGunAlertEnabled and (now - state.lastGunAlertClock) >= CFG.GunScanInterval then
 		state.lastGunAlertClock = now
 		if findDroppedGunPart(now, false) then
-			if (now - state.lastGunAnnouncedAt) >= 8 then
-				state.lastGunAnnouncedAt = now
-				pushConsole("GUN", "Револьвер упал на карту")
-			end
-			if (now - state.lastGunAlertMsgAt) >= 6 then
-				state.lastGunAlertMsgAt = now
-				statusLbl.Text = "Радар: револьвер упал на карту!"
-			end
+			if (now - state.lastGunAnnouncedAt) >= 8 then state.lastGunAnnouncedAt = now; pushConsole("GUN", "Револьвер упал на карту") end
+			if (now - state.lastGunAlertMsgAt) >= 6 then state.lastGunAlertMsgAt = now; statusLbl.Text = "Радар: револьвер упал на карту!" end
 		end
 	end
 
-	if CFG.CheaterScanEnabled and (now - state.lastCheatClock) >= CFG.ScanRefresh then
-		state.lastCheatClock = now
-		scanServerCheaters(now)
-	end
+	if CFG.CheaterScanEnabled and (now - state.lastCheatClock) >= CFG.ScanRefresh then state.lastCheatClock = now; scanServerCheaters(now) end
 
-	local char = localPlayer.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not char or not hum or not root or hum.Health <= 0 then
-		state.currentCoin = nil
-		return
-	end
+	local char = localPlayer.Character; local hum = char and char:FindFirstChildOfClass("Humanoid"); local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not char or not hum or not root or hum.Health <= 0 then state.currentCoin = nil; return end
 
 	if state.elevated and CFG.AutoPickupGunEnabled and not CFG.FreeCamEnabled and (now - state.lastGunPickupClock) >= CFG.GunPickupInterval then
 		local gunPart = findDroppedGunPart(now, false)
 		if gunPart then
 			local _, killerRoot = findPlayerByRole("Murderer")
-			local safe = (not killerRoot) or ((killerRoot.Position - gunPart.Position).Magnitude >= CFG.SafeGunDistance)
-			if safe then
-				state.lastGunPickupClock = now
-				root.CFrame = gunPart.CFrame + Vector3.new(0, 2.0, 0)
-				state.cachedGun = nil
-				statusLbl.Text = "Авто-подбор: оружие подобрано"
-				pushConsole("GUN", "Авто-подбор поднял оружие")
+			if (not killerRoot) or ((killerRoot.Position - gunPart.Position).Magnitude >= CFG.SafeGunDistance) then
+				state.lastGunPickupClock = now; root.CFrame = gunPart.CFrame + Vector3.new(0, 2.0, 0); state.cachedGun = nil
+				statusLbl.Text = "Авто-подбор: оружие подобрано"; pushConsole("GUN", "Авто-подбор поднял оружие")
 			end
 		end
 	end
 
-	if CFG.FreeCamEnabled then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-		return
-	end
+	if CFG.FreeCamEnabled then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero; return end
 
 	if CFG.HardModeEnabled then
 		if (now - state.lastHardModeClock) >= CFG.HardModeInterval then
 			state.lastHardModeClock = now
 			local myRole = detectPlayerRole(localPlayer)
 			local enemyRole = (myRole == "Murderer") and "Sheriff" or ((myRole == "Sheriff") and "Murderer" or nil)
-			local targetPlr, targetRoot = nil, nil
-			if enemyRole then targetPlr, targetRoot = findPlayerByRole(enemyRole) end
+			local targetPlr, targetRoot = enemyRole and findPlayerByRole(enemyRole) or nil, nil
 			if not targetPlr or not targetRoot then targetPlr, targetRoot = findNearestEnemy(root.Position) end
 			if targetPlr and targetRoot then
 				equipWeaponForRole(myRole)
-				local offset = (myRole == "Sheriff") and CFrame.new(0, 2.5, 9) or CFrame.new(0, 0, 2.6)
-				local tpPos = (targetRoot.CFrame * offset).Position
+				local tpPos = (targetRoot.CFrame * ((myRole == "Sheriff") and CFrame.new(0, 2.5, 9) or CFrame.new(0, 0, 2.6))).Position
 				root.CFrame = CFrame.lookAt(tpPos, targetRoot.Position)
-				local cam = Workspace.CurrentCamera
-				if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetRoot.Position) end
+				local cam = Workspace.CurrentCamera; if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetRoot.Position) end
 				triggerActionClick()
-				task.delay(0.06, function()
-					if CFG.HardModeEnabled and localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") and targetRoot.Parent then
-						triggerActionClick()
-					end
-				end)
+				task.delay(0.06, function() if CFG.HardModeEnabled and localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") and targetRoot.Parent then triggerActionClick() end end)
 				local label = enemyRole and (ROLE_LABELS_RU[enemyRole] or enemyRole) or "Игрок"
 				statusLbl.Text = string.format("Жёсткий режим (%s): %s", label, targetPlr.Name)
-			else
-				statusLbl.Text = "Жёсткий режим: цель не найдена"
-			end
+			else statusLbl.Text = "Жёсткий режим: цель не найдена" end
 		end
 		return
 	end
@@ -3321,12 +2799,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 		if enemyRole then
 			local enemyPlr, enemyRoot = findPlayerByRole(enemyRole)
 			if enemyPlr and enemyRoot and (now - state.lastHuntClock) >= CFG.HuntInterval then
-				state.lastHuntClock = now
-				equipWeaponForRole(myRole)
-				local backPos = enemyRoot.CFrame * CFrame.new(0, 0, 3.2)
-				root.CFrame = CFrame.lookAt(backPos.Position, enemyRoot.Position)
-				local cam = Workspace.CurrentCamera
-				if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, enemyRoot.Position) end
+				state.lastHuntClock = now; equipWeaponForRole(myRole)
+				root.CFrame = CFrame.lookAt((enemyRoot.CFrame * CFrame.new(0, 0, 3.2)).Position, enemyRoot.Position)
+				local cam = Workspace.CurrentCamera; if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, enemyRoot.Position) end
 				triggerActionClick()
 				statusLbl.Text = string.format("Охота (%s): %s", myRole == "Sheriff" and "Шериф" or "Убийца", enemyPlr.Name)
 			end
@@ -3341,36 +2816,22 @@ RunService.Heartbeat:Connect(function(dt: number)
 			if coin then
 				local yawOnly = CFrame.fromOrientation(0, select(2, root.CFrame:ToOrientation()), 0)
 				root.CFrame = CFrame.new(coin.Position + Vector3.new(0, CFG.HoverHeight, 0)) * yawOnly
-				state.ignoredCoins[coin] = now + 1.0
-				state.collectedCount += 1
-				counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount)
-				statusLbl.Text = "Статус: жёсткий ТП-фарм"
-			else
-				statusLbl.Text = "Статус: ждём монетки"
-			end
+				state.ignoredCoins[coin] = now + 1.0; state.collectedCount += 1
+				counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount); statusLbl.Text = "Статус: жёсткий ТП-фарм"
+			else statusLbl.Text = "Статус: ждём монетки" end
 		end
 		return
 	end
 
 	if CFG.AutoFarm then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
+		root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero
 		local coin = state.currentCoin
 		local needNew = (not coin) or (not coin.Parent) or (not coin:IsDescendantOf(Workspace)) or coin.Transparency >= 0.95 or isCoinIgnored(coin, now) or (now - state.targetStartedAt) >= CFG.MaxTargetTime
 		if needNew then
-			if coin and not coin.Parent then
-				state.collectedCount += 1
-				counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount)
-			elseif coin and (now - state.targetStartedAt) >= CFG.MaxTargetTime then
-				state.ignoredCoins[coin] = now + CFG.IgnoreCoinSeconds
-			end
-			if (now - state.lastScanClock) >= CFG.ScanInterval then
-				state.lastScanClock = now
-				state.currentCoin = findNearestCoin(root.Position, now)
-				state.targetStartedAt = now
-			end
+			if coin and not coin.Parent then state.collectedCount += 1; counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount)
+			elseif coin and (now - state.targetStartedAt) >= CFG.MaxTargetTime then state.ignoredCoins[coin] = now + CFG.IgnoreCoinSeconds end
+			if (now - state.lastScanClock) >= CFG.ScanInterval then state.lastScanClock = now; state.currentCoin = findNearestCoin(root.Position, now); state.targetStartedAt = now end
 		end
-
 		local targetCoin = state.currentCoin
 		if not targetCoin then
 			statusLbl.Text = "Статус: ждём монетки"
@@ -3384,28 +2845,19 @@ RunService.Heartbeat:Connect(function(dt: number)
 			end
 			return
 		end
-
 		local goalPos = targetCoin.Position + Vector3.new(0, CFG.HoverHeight, 0)
-		local toGoal = goalPos - root.Position
-		local dist = toGoal.Magnitude
+		local toGoal = goalPos - root.Position; local dist = toGoal.Magnitude
 		local yawOnly = CFrame.fromOrientation(0, select(2, root.CFrame:ToOrientation()), 0)
 		if dist <= CFG.PickupDistance then
-			root.CFrame = CFrame.new(goalPos) * yawOnly
-			state.ignoredCoins[targetCoin] = now + CFG.IgnoreCoinSeconds
-			state.currentCoin = nil
-			state.collectedCount += 1
-			counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount)
-			return
+			root.CFrame = CFrame.new(goalPos) * yawOnly; state.ignoredCoins[targetCoin] = now + CFG.IgnoreCoinSeconds
+			state.currentCoin = nil; state.collectedCount += 1; counterLbl.Text = string.format("Собрано за сессию: %d", state.collectedCount); return
 		end
-		local step = math.min(dist, CFG.FlySpeed * dt)
-		root.CFrame = CFrame.new(root.Position + toGoal.Unit * step) * yawOnly
+		root.CFrame = CFrame.new(root.Position + toGoal.Unit * math.min(dist, CFG.FlySpeed * dt)) * yawOnly
 		return
 	end
 
 	if CFG.FlyEnabled then
-		hum.PlatformStand = false
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
+		hum.PlatformStand = false; root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero
 		local dir = getManualFlyDirection(hum)
 		if dir.Magnitude > 0 then
 			local yawOnly = CFrame.fromOrientation(0, select(2, root.CFrame:ToOrientation()), 0)
@@ -3416,13 +2868,10 @@ end)
 
 Players.PlayerRemoving:Connect(function(plr)
 	pushConsole("LEAVE", plr.Name .. " вышел с сервера")
-	if state.charConns[plr] then pcall(function() state.charConns[plr]:Disconnect() end) state.charConns[plr] = nil end
-	if state.espHighlights[plr] then pcall(function() state.espHighlights[plr]:Destroy() end) state.espHighlights[plr] = nil end
-	if state.cheatBillboards[plr] then pcall(function() state.cheatBillboards[plr]:Destroy() end) state.cheatBillboards[plr] = nil end
-	state.playerSamples[plr] = nil
-	state.flagged[plr] = nil
-	state.ignoredPlayers[plr] = nil
-	state.deathLogged[plr] = nil
+	if state.charConns[plr] then pcall(function() state.charConns[plr]:Disconnect() end); state.charConns[plr] = nil end
+	if state.espHighlights[plr] then pcall(function() state.espHighlights[plr]:Destroy() end); state.espHighlights[plr] = nil end
+	if state.cheatBillboards[plr] then pcall(function() state.cheatBillboards[plr]:Destroy() end); state.cheatBillboards[plr] = nil end
+	state.playerSamples[plr] = nil; state.flagged[plr] = nil; state.ignoredPlayers[plr] = nil; state.deathLogged[plr] = nil
 	if state.selectedSuspect == plr then state.selectedSuspect = nil end
 	if state.spectateTarget == plr and state.spectateMode == "players" then stepSpectate(1) end
 	if CFG.CheaterScanEnabled then renderCheatList() end
@@ -3430,36 +2879,15 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 localPlayer.CharacterAdded:Connect(function(char)
-	restoreKnifeReach()
-	restoreInvisibility()
-	clearCoinEsp()
-	dangerBorder.Transparency = 1
-	state.cachedGun = nil
-	table.clear(state.coinContainers)
-	state.lastCoinContainersClock = 0
+	restoreKnifeReach(); restoreInvisibility(); clearCoinEsp(); dangerBorder.Transparency = 1
+	state.cachedGun = nil; table.clear(state.coinContainers); table.clear(state.cachedCoins); state.lastCoinContainersClock = 0
 	if CFG.FreeCamEnabled then
-		CFG.FreeCamEnabled = false
-		freeCamPad.Visible = false
-		state.freeCamRightMouse = false
-		state.freeCamMobileMove = 0
-		state.freeCamMobileVert = 0
-		state.freeCamMobileBoost = false
-		state.freeCamPos = Vector3.zero
-		state.freeCamSavedCamType = nil
-		state.freeCamSavedWalkSpeed = nil
-		state.freeCamSavedJumpPower = nil
-		state.freeCamSavedAutoRotate = nil
+		CFG.FreeCamEnabled = false; freeCamPad.Visible = false; state.freeCamRightMouse = false
+		state.freeCamMobileMove = 0; state.freeCamMobileVert = 0; state.freeCamMobileBoost = false
 		for _, fn in ipairs(togglePainters) do fn() end
 	end
-	if state.spectateMode == "players" then
-		applyCameraToPlayer(state.spectateTarget)
-		syncSpectateUi()
-	end
-	state.currentCoin = nil
-	state.spawnAnchor = nil
-	table.clear(state.savedParts)
-	table.clear(state.ignoredCoins)
-	state.noclipActive = false
+	if state.spectateMode == "players" then applyCameraToPlayer(state.spectateTarget); syncSpectateUi() end
+	state.currentCoin = nil; state.spawnAnchor = nil; table.clear(state.savedParts); table.clear(state.ignoredCoins); state.noclipActive = false
 	local root = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	if root then state.spawnAnchor = root.Position end
 	if CFG.InvisibleEnabled then task.defer(function() applyInvisibility(char, true) end) end
