@@ -141,6 +141,7 @@ local CFG = {
 	AirTimeThreshold = 2.6,
 
 	InvisDuration = 5.0,
+	InvisFadeDuration = 0.65,
 }
 
 local state = {
@@ -162,9 +163,12 @@ local state = {
 	lastCoinCount = 0,
 	cachedCoins = {} :: { BasePart },
 
-	-- Невидимость по кнопке (5 сек)
+	-- Невидимость по кнопке (плавное затухание -> 5 сек -> плавное проявление)
 	invisUntil = 0,
 	invisActive = false,
+	invisPhase = "off" :: "off" | "fading_in" | "active" | "fading_out",
+	invisFadeProgress = 0,
+	lastInvisStepClock = 0,
 
 	-- Защита от брутфорса кода
 	keyFailCount = 0,
@@ -1635,10 +1639,13 @@ local function restoreInvisibility()
 		end)
 	end
 	state.savedHumanoidDisplay = nil
+	state.invisFadeProgress = 0
+	state.invisPhase = "off"
+	state.invisActive = false
+	state.invisUntil = 0
 end
 
-local function applyInvisibility(char: Model?, enabled: boolean)
-	if not enabled then restoreInvisibility(); return end
+local function ensureInvisTargets(char: Model?)
 	if not char then return end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if hum and state.savedHumanoidDisplay == nil then
@@ -1650,22 +1657,60 @@ local function applyInvisibility(char: Model?, enabled: boolean)
 	end
 	for _, desc in ipairs(char:GetDescendants()) do
 		if (desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart") or desc:IsA("Decal") then
-			if state.savedVisibilityParts[desc] == nil then state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier end
-			pcall(function() desc.LocalTransparencyModifier = 1 end)
+			if state.savedVisibilityParts[desc] == nil then
+				state.savedVisibilityParts[desc] = desc.LocalTransparencyModifier
+			end
 		end
 	end
+end
+
+local function applyInvisibilityBlend(char: Model?, alpha: number)
+	if not char then return end
+	ensureInvisTargets(char)
+	local clamped = math.clamp(alpha, 0, 1)
+	for inst, origTransp in pairs(state.savedVisibilityParts) do
+		if inst and inst.Parent then
+			pcall(function()
+				if inst:IsA("BasePart") or inst:IsA("Decal") then
+					inst.LocalTransparencyModifier = origTransp + (1 - origTransp) * clamped
+				end
+			end)
+		end
+	end
+end
+
+local function beginInvisibilityFadeOut()
+	if state.invisPhase == "off" or state.invisPhase == "fading_out" then return end
+	if next(state.savedVisibilityParts) == nil then
+		restoreInvisibility()
+		return
+	end
+	state.invisPhase = "fading_out"
+	state.invisActive = false
+	state.invisUntil = 0
+	state.lastInvisStepClock = os.clock()
 end
 
 local function syncInvisButtonUi()
 	invisBtn.Visible = state.unlocked and CFG.InvisibleEnabled
 	if not invisBtn.Visible then return end
 	local now = os.clock()
-	if state.invisActive and now < state.invisUntil then
+	if state.invisPhase == "fading_in" then
+		invisBtn.Text = "Затухание..."
+		invisBtn.BackgroundColor3 = THEME.blue
+		invisBtn.TextColor3 = THEME.text
+		invisBtnStroke.Color = THEME.gold
+	elseif state.invisPhase == "active" then
 		local rem = math.max(0, state.invisUntil - now)
 		invisBtn.Text = string.format("Невидимка (%.1fс)", rem)
 		invisBtn.BackgroundColor3 = THEME.emerald
 		invisBtn.TextColor3 = THEME.text
 		invisBtnStroke.Color = THEME.emeraldGlow
+	elseif state.invisPhase == "fading_out" then
+		invisBtn.Text = "Проявление..."
+		invisBtn.BackgroundColor3 = THEME.cardAlt
+		invisBtn.TextColor3 = THEME.gold
+		invisBtnStroke.Color = THEME.border
 	else
 		invisBtn.Text = "Невидимка (5с)"
 		invisBtn.BackgroundColor3 = THEME.bgTop
@@ -1677,12 +1722,15 @@ end
 local function triggerTimedInvisibility()
 	if not CFG.InvisibleEnabled then return end
 	local now = os.clock()
-	state.invisUntil = now + CFG.InvisDuration
-	state.invisActive = true
-	applyInvisibility(localPlayer.Character, true)
+	state.invisUntil = 0
+	state.invisActive = false
+	state.invisPhase = "fading_in"
+	state.invisFadeProgress = math.clamp(state.invisFadeProgress, 0, 1)
+	state.lastInvisStepClock = now
+	ensureInvisTargets(localPlayer.Character)
 	syncInvisButtonUi()
-	statusLbl.Text = string.format("Невидимость активна %.0f сек", CFG.InvisDuration)
-	pushConsole("FUNC", string.format("Невидимка -> %.0f сек", CFG.InvisDuration))
+	statusLbl.Text = string.format("Затухание (%.1fс), затем %.0fс невидимости", CFG.InvisFadeDuration, CFG.InvisDuration)
+	pushConsole("FUNC", string.format("Невидимка -> затухание %.1fс + %.0fс", CFG.InvisFadeDuration, CFG.InvisDuration))
 end
 
 local function restoreKnifeReach()
@@ -2312,10 +2360,13 @@ end)
 makeToggle(mainPage, 200, "Невидимость", function() return CFG.InvisibleEnabled end, function(v)
 	CFG.InvisibleEnabled = v
 	if not v then
-		state.invisActive = false
-		state.invisUntil = 0
-		restoreInvisibility()
-		statusLbl.Text = "Статус: невидимость ВЫКЛ"
+		if state.invisPhase ~= "off" then
+			beginInvisibilityFadeOut()
+			statusLbl.Text = "Статус: плавное проявление..."
+		else
+			restoreInvisibility()
+			statusLbl.Text = "Статус: невидимость ВЫКЛ"
+		end
 	else
 		statusLbl.Text = "Статус: невидимость ВКЛ (нажмите кнопку внизу на 5с)"
 	end
@@ -2473,7 +2524,7 @@ safeResetBtn.Size = UDim2.new(1, -4, 0, 40); safeResetBtn.Position = UDim2.new(0
 safeResetBtn.TextColor3 = THEME.text; safeResetBtn.Font = Enum.Font.GothamBold; safeResetBtn.TextSize = 12; safeResetBtn.Text = "Safe Reset (Сброс Fly/Noclip/Камеры)"; safeResetBtn.ZIndex = 32; safeResetBtn.Parent = adminPage; roundCorner(safeResetBtn, 10)
 safeResetBtn.MouseButton1Click:Connect(function()
 	CFG.FlyEnabled = false; CFG.NoclipEnabled = false; CFG.HardModeEnabled = false; CFG.HardFarmTpEnabled = false
-	state.invisActive = false; state.invisUntil = 0; restoreInvisibility(); syncInvisButtonUi()
+	restoreInvisibility(); syncInvisButtonUi()
 	applyNoclip(localPlayer.Character, false)
 	if CFG.FreeCamEnabled then setFreeCam(false) end
 	if state.spectateMode ~= "off" then
@@ -2959,15 +3010,45 @@ end
 RunService.Stepped:Connect(function()
 	if not state.unlocked then return end
 	local now = os.clock()
+	local dt = (state.lastInvisStepClock > 0) and math.clamp(now - state.lastInvisStepClock, 0, 0.25) or (1 / 60)
+	state.lastInvisStepClock = now
+
 	local char = localPlayer.Character
 	if char then
 		applyNoclip(char, CFG.NoclipEnabled)
-		if CFG.InvisibleEnabled and state.invisActive then
-			if now < state.invisUntil then
-				applyInvisibility(char, true)
-			else
+		if state.invisPhase ~= "off" then
+			local fadeDur = math.max(0.05, CFG.InvisFadeDuration)
+			if not CFG.InvisibleEnabled and state.invisPhase ~= "fading_out" then
+				state.invisPhase = "fading_out"
 				state.invisActive = false
-				restoreInvisibility()
+				state.invisUntil = 0
+			end
+
+			if state.invisPhase == "fading_in" then
+				state.invisFadeProgress = math.min(1, state.invisFadeProgress + (dt / fadeDur))
+				applyInvisibilityBlend(char, state.invisFadeProgress)
+				if state.invisFadeProgress >= 1 then
+					state.invisPhase = "active"
+					state.invisActive = true
+					state.invisUntil = now + CFG.InvisDuration
+					statusLbl.Text = string.format("Невидимость активна %.0f сек", CFG.InvisDuration)
+				end
+			elseif state.invisPhase == "active" then
+				if now < state.invisUntil then
+					applyInvisibilityBlend(char, 1)
+				else
+					state.invisPhase = "fading_out"
+					state.invisActive = false
+					state.invisUntil = 0
+					statusLbl.Text = "Статус: плавное проявление..."
+				end
+			elseif state.invisPhase == "fading_out" then
+				state.invisFadeProgress = math.max(0, state.invisFadeProgress - (dt / fadeDur))
+				applyInvisibilityBlend(char, state.invisFadeProgress)
+				if state.invisFadeProgress <= 0 then
+					restoreInvisibility()
+					statusLbl.Text = "Статус: проявление завершено"
+				end
 			end
 		end
 	end
@@ -3220,7 +3301,7 @@ end)
 
 localPlayer.CharacterAdded:Connect(function(char)
 	restoreKnifeReach(); restoreInvisibility(); clearCoinEsp(); dangerBorder.Transparency = 1
-	state.invisActive = false; state.invisUntil = 0; syncInvisButtonUi()
+	state.invisActive = false; state.invisUntil = 0; state.invisPhase = "off"; state.invisFadeProgress = 0; syncInvisButtonUi()
 	state.cachedGun = nil; table.clear(state.coinContainers); table.clear(state.cachedCoins); state.lastCoinContainersClock = 0
 	if CFG.FreeCamEnabled then
 		CFG.FreeCamEnabled = false; freeCamPad.Visible = false; state.freeCamRightMouse = false
