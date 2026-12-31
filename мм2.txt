@@ -1,4 +1,4 @@
--- MM2 Mobile Suite + Dark HUD UI + Minimap + Fast/Master Admin (register-safe + styled)
+-- MM2 Mobile Suite + Classic Dark HUD UI + Minimap + Fast/Master Admin (register-safe)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -67,23 +67,23 @@ local ENV = {
 		charConns = {}, lastGunAnnouncedAt = 0, tempKeys = {},
 	},
 	theme = {
-		bg = Color3.fromRGB(12, 15, 23),
-		bgTop = Color3.fromRGB(24, 29, 44),
-		bgBottom = Color3.fromRGB(9, 11, 18),
-		card = Color3.fromRGB(22, 27, 40),
-		cardAlt = Color3.fromRGB(32, 39, 58),
-		border = Color3.fromRGB(72, 132, 255),
-		borderSoft = Color3.fromRGB(48, 60, 88),
-		emerald = Color3.fromRGB(22, 156, 102),
-		emeraldGlow = Color3.fromRGB(102, 240, 174),
-		gold = Color3.fromRGB(248, 198, 68),
-		amber = Color3.fromRGB(235, 138, 42),
-		blue = Color3.fromRGB(64, 126, 250),
-		cyan = Color3.fromRGB(68, 210, 245),
-		purple = Color3.fromRGB(152, 96, 255),
-		danger = Color3.fromRGB(224, 58, 76),
-		text = Color3.fromRGB(244, 248, 255),
-		muted = Color3.fromRGB(152, 168, 198),
+		bg = Color3.fromRGB(28, 34, 52),
+		bgTop = Color3.fromRGB(40, 48, 72),
+		bgBottom = Color3.fromRGB(20, 25, 39),
+		card = Color3.fromRGB(44, 53, 78),
+		cardAlt = Color3.fromRGB(58, 70, 102),
+		border = Color3.fromRGB(88, 148, 255),
+		borderSoft = Color3.fromRGB(98, 118, 158),
+		emerald = Color3.fromRGB(32, 176, 116),
+		emeraldGlow = Color3.fromRGB(116, 245, 184),
+		gold = Color3.fromRGB(252, 206, 78),
+		amber = Color3.fromRGB(245, 154, 56),
+		blue = Color3.fromRGB(74, 138, 255),
+		cyan = Color3.fromRGB(88, 222, 255),
+		purple = Color3.fromRGB(168, 118, 255),
+		danger = Color3.fromRGB(232, 72, 90),
+		text = Color3.fromRGB(248, 250, 255),
+		muted = Color3.fromRGB(186, 200, 226),
 	},
 	roleColors = {
 		Murderer = Color3.fromRGB(238, 56, 72),
@@ -264,11 +264,11 @@ do
 	rHdr.Text = "MAP"; rHdr.TextColor3 = T.gold; rHdr.Font = Enum.Font.GothamBold; rHdr.TextSize = 10; rHdr.ZIndex = 37; rHdr.Parent = radar
 
 	local rMap = Instance.new("Frame"); rMap.AnchorPoint = Vector2.new(0.5, 0); rMap.Position = UDim2.new(0.5, 0, 0, 20); rMap.Size = UDim2.fromOffset(132, 132)
-	rMap.BackgroundColor3 = Color3.fromRGB(10, 14, 24); rMap.BackgroundTransparency = 0.18; rMap.ZIndex = 37; rMap.Parent = radar
-	corner(rMap, 999); stroke(rMap, T.cyan, 1.1, 0.55); ENV.ui.radarMap = rMap
+	rMap.BackgroundColor3 = T.bgBottom; rMap.BackgroundTransparency = 0.16; rMap.ZIndex = 37; rMap.Parent = radar
+	corner(rMap, 999); stroke(rMap, T.cyan, 1.1, 0.45); ENV.ui.radarMap = rMap
 
 	local ring = Instance.new("Frame"); ring.AnchorPoint = Vector2.new(0.5, 0.5); ring.Position = UDim2.fromScale(0.5, 0.5); ring.Size = UDim2.fromScale(0.52, 0.52)
-	ring.BackgroundTransparency = 1; ring.ZIndex = 37; ring.Parent = rMap; corner(ring, 999); stroke(ring, T.borderSoft, 1, 0.65)
+	ring.BackgroundTransparency = 1; ring.ZIndex = 37; ring.Parent = rMap; corner(ring, 999); stroke(ring, T.borderSoft, 1, 0.55)
 
 	local selfDot = Instance.new("Frame"); selfDot.AnchorPoint = Vector2.new(0.5, 0.5); selfDot.Position = UDim2.fromScale(0.5, 0.5); selfDot.Size = UDim2.fromOffset(10, 10)
 	selfDot.BackgroundColor3 = T.emeraldGlow; selfDot.ZIndex = 40; selfDot.Parent = rMap; corner(selfDot, 999); stroke(selfDot, T.bg, 1.2, 0.2)
@@ -287,7 +287,7 @@ do
 	ENV.ui.openBtn = openBtn
 
 	local main = Instance.new("Frame"); main.Position = UDim2.new(0.03, 0, 0.10, 0); main.Size = UDim2.new(0.94, 0, 0.80, 0)
-	main.BackgroundColor3 = T.bg; main.Active = true; main.ZIndex = 30; main.Parent = sg; corner(main, 16); stroke(main, T.border, 1.5, 0.22); grad(main, T.bgTop, T.bgBottom, 155)
+	main.BackgroundColor3 = T.bg; main.Active = true; main.ZIndex = 30; main.Parent = sg; corner(main, 16); stroke(main, T.border, 1.5, 0.12); grad(main, T.bgTop, T.bg, 155)
 	local lim = Instance.new("UISizeConstraint"); lim.MinSize = Vector2.new(280, 320); lim.MaxSize = Vector2.new(960, 820); lim.Parent = main
 	ENV.ui.main = main
 
@@ -301,10 +301,10 @@ do
 	title.TextXAlignment = Enum.TextXAlignment.Left; title.Font = Enum.Font.GothamBold; title.TextSize = 14; title.TextColor3 = T.gold; title.ZIndex = 32; title.Parent = hdr
 	ENV.ui.title = title
 
-	local expBtn = Instance.new("TextButton"); expBtn.Size = UDim2.fromOffset(36, 30); expBtn.Position = UDim2.new(1, -124, 0, 7); expBtn.BackgroundColor3 = T.cardAlt; expBtn.TextColor3 = T.cyan; expBtn.Font = Enum.Font.GothamBold; expBtn.TextSize = 14; expBtn.Text = "⛶"; expBtn.ZIndex = 33; expBtn.Parent = hdr; corner(expBtn, 8); stroke(expBtn, T.borderSoft, 1, 0.4)
+	local expBtn = Instance.new("TextButton"); expBtn.Size = UDim2.fromOffset(36, 30); expBtn.Position = UDim2.new(1, -124, 0, 7); expBtn.BackgroundColor3 = T.cardAlt; expBtn.TextColor3 = T.cyan; expBtn.Font = Enum.Font.GothamBold; expBtn.TextSize = 14; expBtn.Text = "⛶"; expBtn.ZIndex = 33; expBtn.Parent = hdr; corner(expBtn, 8); stroke(expBtn, T.borderSoft, 1, 0.35)
 	local hidBtn = Instance.new("TextButton"); hidBtn.Size = UDim2.fromOffset(74, 30); hidBtn.Position = UDim2.new(1, -82, 0, 7); hidBtn.BackgroundColor3 = T.danger; hidBtn.TextColor3 = T.text; hidBtn.Font = Enum.Font.GothamBold; hidBtn.TextSize = 12; hidBtn.Text = "Скрыть"; hidBtn.ZIndex = 33; hidBtn.Parent = hdr; corner(hidBtn, 8)
 
-	local tabs = Instance.new("Frame"); tabs.Size = UDim2.new(1, -16, 0, 34); tabs.Position = UDim2.fromOffset(8, 50); tabs.BackgroundColor3 = T.card; tabs.ZIndex = 31; tabs.Parent = main; corner(tabs, 10); stroke(tabs, T.borderSoft, 1, 0.35)
+	local tabs = Instance.new("Frame"); tabs.Size = UDim2.new(1, -16, 0, 34); tabs.Position = UDim2.fromOffset(8, 50); tabs.BackgroundColor3 = T.card; tabs.ZIndex = 31; tabs.Parent = main; corner(tabs, 10); stroke(tabs, T.borderSoft, 1, 0.3)
 	local function mkTab(txt, col)
 		local b = Instance.new("TextButton"); b.Text = txt; b.TextColor3 = col; b.Font = Enum.Font.GothamBold; b.TextSize = 12; b.ZIndex = 32; b.Parent = tabs; corner(b, 8); return b
 	end
@@ -317,8 +317,8 @@ do
 	end
 	local pMain, pAdmin = mkPage(956, T.cyan), mkPage(860, T.gold); pAdmin.Visible = false
 
-	local pKey = Instance.new("Frame"); pKey.Size = UDim2.new(1, -16, 1, -176); pKey.Position = UDim2.fromOffset(8, 90); pKey.BackgroundColor3 = T.card; pKey.Visible = false; pKey.ZIndex = 31; pKey.Parent = main; corner(pKey, 11); stroke(pKey, T.purple, 1.2, 0.35)
-	local kIn = Instance.new("TextBox"); kIn.Size = UDim2.new(1, -118, 0, 34); kIn.Position = UDim2.fromOffset(8, 32); kIn.BackgroundColor3 = T.bgBottom; kIn.TextColor3 = T.text; kIn.PlaceholderText = "Код (пусто = авто)"; kIn.ClearTextOnFocus = false; kIn.Font = Enum.Font.GothamBold; kIn.TextSize = 12; kIn.ZIndex = 32; kIn.Parent = pKey; corner(kIn, 8); stroke(kIn, T.borderSoft, 1, 0.5)
+	local pKey = Instance.new("Frame"); pKey.Size = UDim2.new(1, -16, 1, -176); pKey.Position = UDim2.fromOffset(8, 90); pKey.BackgroundColor3 = T.card; pKey.Visible = false; pKey.ZIndex = 31; pKey.Parent = main; corner(pKey, 11); stroke(pKey, T.purple, 1.2, 0.3)
+	local kIn = Instance.new("TextBox"); kIn.Size = UDim2.new(1, -118, 0, 34); kIn.Position = UDim2.fromOffset(8, 32); kIn.BackgroundColor3 = T.bgBottom; kIn.TextColor3 = T.text; kIn.PlaceholderText = "Код (пусто = авто)"; kIn.ClearTextOnFocus = false; kIn.Font = Enum.Font.GothamBold; kIn.TextSize = 12; kIn.ZIndex = 32; kIn.Parent = pKey; corner(kIn, 8); stroke(kIn, T.borderSoft, 1, 0.45)
 	local kGen = Instance.new("TextButton"); kGen.Size = UDim2.fromOffset(102, 34); kGen.Position = UDim2.new(1, -110, 0, 32); kGen.BackgroundColor3 = T.cardAlt; kGen.TextColor3 = T.cyan; kGen.Font = Enum.Font.GothamBold; kGen.TextSize = 11; kGen.Text = "Сгенерировать"; kGen.ZIndex = 32; kGen.Parent = pKey; corner(kGen, 8)
 	local kDays = Instance.new("TextBox"); kDays.Size = UDim2.new(0.28, -6, 0, 32); kDays.Position = UDim2.fromOffset(8, 72); kDays.BackgroundColor3 = T.bgBottom; kDays.TextColor3 = T.text; kDays.Text = "7"; kDays.ClearTextOnFocus = false; kDays.Font = Enum.Font.GothamBold; kDays.TextSize = 12; kDays.ZIndex = 32; kDays.Parent = pKey; corner(kDays, 8)
 	for i, d in ipairs({ 1, 7, 30 }) do
@@ -331,7 +331,7 @@ do
 	local kScroll = Instance.new("ScrollingFrame"); kScroll.Size = UDim2.new(1, -16, 1, -154); kScroll.Position = UDim2.fromOffset(8, 146); kScroll.BackgroundColor3 = T.bgBottom; kScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; kScroll.ZIndex = 32; kScroll.Parent = pKey; corner(kScroll, 9)
 	local kList = Instance.new("TextLabel"); kList.Size = UDim2.new(1, -12, 0, 0); kList.Position = UDim2.fromOffset(6, 6); kList.BackgroundTransparency = 1; kList.AutomaticSize = Enum.AutomaticSize.Y; kList.TextWrapped = true; kList.TextXAlignment = Enum.TextXAlignment.Left; kList.TextYAlignment = Enum.TextYAlignment.Top; kList.Font = Enum.Font.Code; kList.TextSize = 11; kList.TextColor3 = T.text; kList.ZIndex = 33; kList.Parent = kScroll
 
-	local pCon = Instance.new("Frame"); pCon.Size = UDim2.new(1, -16, 1, -176); pCon.Position = UDim2.fromOffset(8, 90); pCon.BackgroundColor3 = T.card; pCon.Visible = false; pCon.ZIndex = 31; pCon.Parent = main; corner(pCon, 11); stroke(pCon, T.cyan, 1.2, 0.35)
+	local pCon = Instance.new("Frame"); pCon.Size = UDim2.new(1, -16, 1, -176); pCon.Position = UDim2.fromOffset(8, 90); pCon.BackgroundColor3 = T.card; pCon.Visible = false; pCon.ZIndex = 31; pCon.Parent = main; corner(pCon, 11); stroke(pCon, T.cyan, 1.2, 0.3)
 	local cSum = Instance.new("TextLabel"); cSum.Size = UDim2.new(1, -236, 0, 30); cSum.Position = UDim2.fromOffset(6, 6); cSum.BackgroundTransparency = 1; cSum.TextColor3 = T.emeraldGlow; cSum.Font = Enum.Font.GothamBold; cSum.TextSize = 11; cSum.TextXAlignment = Enum.TextXAlignment.Left; cSum.ZIndex = 33; cSum.Parent = pCon
 	local cAuto = Instance.new("TextButton"); cAuto.Size = UDim2.fromOffset(64, 26); cAuto.Position = UDim2.new(1, -236, 0, 8); cAuto.BackgroundColor3 = T.emerald; cAuto.TextColor3 = T.text; cAuto.Font = Enum.Font.GothamBold; cAuto.TextSize = 10; cAuto.Text = "Авто ↓"; cAuto.ZIndex = 33; cAuto.Parent = pCon; corner(cAuto, 7)
 	local cCopy = Instance.new("TextButton"); cCopy.Size = UDim2.fromOffset(78, 26); cCopy.Position = UDim2.new(1, -168, 0, 8); cCopy.BackgroundColor3 = T.blue; cCopy.TextColor3 = T.text; cCopy.Font = Enum.Font.GothamBold; cCopy.TextSize = 11; cCopy.Text = "Копировать"; cCopy.ZIndex = 33; cCopy.Parent = pCon; corner(cCopy, 7)
@@ -607,14 +607,14 @@ end
 
 local function mkToggle(parent, y, label, getFn, setFn)
 	local b = Instance.new("TextButton"); b.Size = UDim2.new(1, -4, 0, 42); b.Position = UDim2.fromOffset(0, y); b.Font = Enum.Font.GothamBold; b.TextSize = 13; b.TextColor3 = T.text; b.ZIndex = 32; b.Parent = parent; corner(b, 11)
-	local st = stroke(b, T.borderSoft, 1.2, 0.35)
+	local st = stroke(b, T.borderSoft, 1.2, 0.25)
 	local g = grad(b, T.cardAlt, T.card, 90)
 	local function paint()
 		local on = getFn()
 		b.Text = label .. (on and " • ВКЛ" or " • ВЫКЛ")
 		b.BackgroundColor3 = on and T.emerald or T.card
 		st.Color = on and T.emeraldGlow or T.borderSoft
-		st.Transparency = on and 0.12 or 0.42
+		st.Transparency = on and 0.12 or 0.25
 		g.Color = on and ColorSequence.new(T.emeraldGlow:Lerp(T.emerald, 0.45), T.emerald) or ColorSequence.new(T.cardAlt, T.card)
 	end
 	table.insert(ENV.painters, paint); paint()
